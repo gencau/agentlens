@@ -1,6 +1,6 @@
 #include <iostream>
 #include <filesystem>
-#include <vector>
+#include <array>
 #include <algorithm>
 
 namespace fs = std::filesystem;
@@ -12,23 +12,15 @@ enum class FileType
     OTHER
 };
 
-static std::vector<std::string> agentConfigFiles = {
+static constexpr std::array<std::string_view, 3> agentConfigFiles = {
     "AGENTS.md",
     "CLAUDE.md",
     "GEMINI.md"
 };
 
-bool isAgentConfig(const fs::path& p) 
+bool isAgentConfig(const std::string_view filename) 
 {
-    if (fs::is_regular_file(p)) 
-    {
-        std::string filename = p.filename().string();
-        if (std::find(agentConfigFiles.begin(), agentConfigFiles.end(), filename) != agentConfigFiles.end()) 
-        {
-            return true;
-        }
-    }
-    return false;
+    return std::find(agentConfigFiles.begin(), agentConfigFiles.end(), filename) != agentConfigFiles.end(); 
 }
 
 static void printOne(const fs::path& p, FileType type, size_t depth = 0, char dash = '-') {
@@ -46,7 +38,7 @@ static void printOne(const fs::path& p, FileType type, size_t depth = 0, char da
             break;
         case FileType::REGULAR_FILE:
             std::cout << "[FILE] " << p.filename() << '\n';
-            if (isAgentConfig(p)) 
+            if (isAgentConfig(p.filename().string())) 
             {
                 std::cout << indentation << "       (This is an agent config file)" << '\n';
             }
@@ -58,12 +50,6 @@ static void printOne(const fs::path& p, FileType type, size_t depth = 0, char da
 }
 
 static void printContents(const fs::path& p, size_t depth = 0, char dash = '-') {
-
-    if (!fs::is_directory(p)) 
-    {
-        std::cerr << "Error: " << p << " is not a directory." << std::endl;
-        return;
-    }
 
     // We pass it the start and end of the directory iterator here
     std::vector<fs::directory_entry> entries(fs::directory_iterator(p), fs::directory_iterator{});
@@ -87,12 +73,12 @@ static void printContents(const fs::path& p, size_t depth = 0, char dash = '-') 
     }
 }
 
-static void readDirectory(const std::string& directory) 
+static void readDirectory(const std::string_view directory) 
 {
     size_t depth = 0;
     char dash = '-';
     fs::path p = directory;
-    if (fs::exists(p)) 
+    if (fs::exists(p) && fs::is_directory(p)) 
     {
         std::cout << "Directory exists." << '\n';
 
