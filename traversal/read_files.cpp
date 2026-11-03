@@ -1,0 +1,87 @@
+#include "read_files.h"
+#include "../agent_configs/config_files.h"
+
+#include <iostream>
+#include <filesystem>
+#include <array>
+#include <algorithm>
+
+namespace fs = std::filesystem;
+
+enum class FileType 
+{
+    DIRECTORY,
+    REGULAR_FILE,
+    OTHER
+};
+
+static void printOne(const fs::path& p, FileType type, size_t depth = 0, char dash = '-') 
+{
+    // Add number of dashes based on depth
+    std::string indentation(depth, dash);
+    if (depth > 0) 
+    {
+        std::cout << indentation << " ";
+    }
+
+    switch (type) 
+    {
+        case FileType::DIRECTORY:
+            std::cout << "[DIR]  " << p.filename() << '\n';
+            break;
+        case FileType::REGULAR_FILE:
+            std::cout << "[FILE] " << p.filename() << '\n';
+            if (isAgentConfig(p.filename().string())) 
+            {
+                std::cout << indentation << "(This is an agent config file)" << '\n';
+            }
+            break;
+        case FileType::OTHER:
+            std::cout << "[OTHER] " << p.filename() << '\n';
+            break;
+    }
+}
+
+static void printContents(const fs::path& p, size_t depth = 0, char dash = '-') 
+{
+    // We pass it the start and end of the directory iterator here
+    std::vector<fs::directory_entry> entries(fs::directory_iterator(p), fs::directory_iterator{});
+    std::sort(entries.begin(), entries.end());
+
+    for (const auto& entry : entries)
+    {
+        if (entry.is_directory()) 
+        {
+            printOne(entry.path(), FileType::DIRECTORY, depth, dash);
+            printContents(entry.path(), depth + 1, dash);
+        } 
+        else if (entry.is_regular_file()) 
+        {
+            printOne(entry.path(), FileType::REGULAR_FILE, depth, dash);
+        }
+        else 
+        {
+            printOne(entry.path(), FileType::OTHER, depth, dash);
+        }
+    }
+}
+
+void readDirectory(const std::string_view directory) 
+{
+    size_t depth = 0;
+    char dash = '-';
+    fs::path p = directory;
+    if (fs::exists(p) && fs::is_directory(p)) 
+    {
+        std::cout << "Directory exists." << '\n';
+
+        // Directory contents
+        std::cout << "Contents of directory " << p.filename() << ":" << '\n';
+        printContents(p, depth, dash);
+        std::cout << std::endl;    
+    } 
+    else 
+    {
+        std::cout << "Directory does not exist." << std::endl;
+    }
+}
