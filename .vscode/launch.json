@@ -1,0 +1,20 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug agentlens",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/agentlens",
+            "args": ["/Users/gen/Documents/Research/Colab Queens/Agent-config-dataset-ori/1_sampling"],
+            "cwd": "${workspaceFolder}",
+            "stopAtEntry": false,
+            "MIMode": "lldb",
+            // The directory comes from "args", so no stdin is needed and output
+            // goes to the Debug Console. Set this to true (and remove "args")
+            // to type the path at the prompt in an external Terminal instead.
+            "externalConsole": false,
+            "preLaunchTask": "CMake: build (Debug)"
+        }
+    ]
+}
