@@ -5,26 +5,16 @@
 
 class ConfigFile {
     std::filesystem::path path;
-    std::string filename;
 public:
-    ConfigFile(const std::filesystem::path& p, std::string_view f) : path(p), filename(f) {}
+    ConfigFile(const std::filesystem::path& p) : path(p) {}
     const std::filesystem::path& getPath() const { return path; }
-    std::string_view getFilename() const { return filename; }
+    std::string getFilename() const { return path.filename().string(); }
 };
 
 class ConfigFileCollection {
     std::vector<ConfigFile> configs;
 public:
     ConfigFileCollection() = default;
-    ConfigFileCollection(ConfigFileCollection&& other) noexcept : configs(std::move(other.configs)) {}
-    ConfigFileCollection& operator=(ConfigFileCollection&& other) noexcept 
-    {
-        if (this != &other) 
-        {
-            configs = std::move(other.configs);
-        }
-        return *this;
-    }
     void addConfig(const ConfigFile& config) { configs.push_back(config); }
     const std::vector<ConfigFile>& getConfigs() const { return configs; }
     void print();

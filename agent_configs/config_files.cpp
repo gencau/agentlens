@@ -23,7 +23,7 @@ ConfigFileCollection findConfigs(const std::filesystem::path& root)
     {
         if (entry.is_regular_file() && isAgentConfig(entry.path().filename().string())) 
         {
-            configs.addConfig({entry.path(), entry.path().filename().string()});
+            configs.addConfig({entry.path()});
         }
     }
     return configs;
