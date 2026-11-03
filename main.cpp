@@ -12,7 +12,26 @@ enum class FileType
     OTHER
 };
 
-static void printOne(const fs::path& p, FileType type, unsigned int depth = 0, char dash = '-') {
+static std::vector<std::string> agentConfigFiles = {
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md"
+};
+
+bool isAgentConfig(const fs::path& p) 
+{
+    if (fs::is_regular_file(p)) 
+    {
+        std::string filename = p.filename().string();
+        if (std::find(agentConfigFiles.begin(), agentConfigFiles.end(), filename) != agentConfigFiles.end()) 
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void printOne(const fs::path& p, FileType type, size_t depth = 0, char dash = '-') {
     // Add number of dashes based on depth
     std::string indentation(depth, dash);
     if (depth > 0) 
@@ -23,29 +42,32 @@ static void printOne(const fs::path& p, FileType type, unsigned int depth = 0, c
     switch (type) 
     {
         case FileType::DIRECTORY:
-            std::cout << "[DIR]  " << p.filename() << std::endl;
+            std::cout << "[DIR]  " << p.filename() << '\n';
             break;
         case FileType::REGULAR_FILE:
-            std::cout << "[FILE] " << p.filename() << std::endl;
+            std::cout << "[FILE] " << p.filename() << '\n';
+            if (isAgentConfig(p)) 
+            {
+                std::cout << indentation << "       (This is an agent config file)" << '\n';
+            }
             break;
         case FileType::OTHER:
-            std::cout << "[OTHER] " << p.filename() << std::endl;
+            std::cout << "[OTHER] " << p.filename() << '\n';
             break;
     }
 }
 
-static void printContents(const fs::path& p, unsigned int depth = 0, char dash = '-') {
+static void printContents(const fs::path& p, size_t depth = 0, char dash = '-') {
 
     if (!fs::is_directory(p)) 
     {
-        printOne(p, FileType::OTHER, depth, dash);
+        std::cerr << "Error: " << p << " is not a directory." << std::endl;
         return;
     }
 
     // We pass it the start and end of the directory iterator here
     std::vector<fs::directory_entry> entries(fs::directory_iterator(p), fs::directory_iterator{});
     std::sort(entries.begin(), entries.end());
-    FileType type = FileType::OTHER;
 
     for (const auto& entry : entries)
     {
@@ -67,16 +89,17 @@ static void printContents(const fs::path& p, unsigned int depth = 0, char dash =
 
 static void readDirectory(const std::string& directory) 
 {
-    unsigned int depth = 0;
+    size_t depth = 0;
     char dash = '-';
     fs::path p = directory;
     if (fs::exists(p)) 
     {
-        std::cout << "Directory exists." << std::endl;
+        std::cout << "Directory exists." << '\n';
 
         // Directory contents
-        std::cout << "Contents of directory " << p.filename() << ":" << std::endl;
-        printContents(p, depth, dash);    
+        std::cout << "Contents of directory " << p.filename() << ":" << '\n';
+        printContents(p, depth, dash);
+        std::cout << std::endl;    
     } 
     else 
     {
