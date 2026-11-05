@@ -19,11 +19,13 @@ bool isAgentConfig(const std::string_view filename)
 ConfigFileCollection findConfigs(const std::filesystem::path& root)
 {
     ConfigFileCollection configs;
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) 
+    for (auto it = std::filesystem::recursive_directory_iterator(root); 
+         it != std::filesystem::recursive_directory_iterator(); ++it) 
     {
+        auto& entry = *it;
         if (entry.is_regular_file() && isAgentConfig(entry.path().filename().string())) 
         {
-            configs.addConfig({entry.path()});
+            configs.addConfig({entry.path(), it.depth()}); // save depth: we use it to sort later
         }
     }
     return configs;

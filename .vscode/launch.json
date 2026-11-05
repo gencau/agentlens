@@ -6,7 +6,7 @@
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/agentlens",
-            "args": ["/Users/gen/Documents/Research/Colab Queens/Agent-config-dataset-ori/3_data-collection/repos"],
+            "args": ["/Users/gen/workspace/temp"],
             "cwd": "${workspaceFolder}",
             "stopAtEntry": false,
             "MIMode": "lldb",

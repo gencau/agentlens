@@ -2,6 +2,7 @@
 #include "agent_configs/config_files.h"
 
 int main(int argc, char* argv[]) {
+    
     std::string directory{};
     if (argc > 1) {
         directory = argv[1];
@@ -16,6 +17,5 @@ int main(int argc, char* argv[]) {
     configs.print();
 
     std::cout << "Found " << configs.getConfigs().size() << " agent config files in directory: " << directory << std::endl;
-
     return 0;
 }
