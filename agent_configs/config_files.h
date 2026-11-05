@@ -5,11 +5,9 @@
 
 class ConfigFile {
     std::filesystem::path path;
-    int level;
 public:
-    ConfigFile(const std::filesystem::path& p) : path(p), level(0) {}
+    ConfigFile(const std::filesystem::path& p) : path(p) {}
     const std::filesystem::path& getPath() const { return path; }
-    int getLevel() const { return level; }
     std::string getFilename() const { return path.filename().string(); }
 };
 
