@@ -25,7 +25,8 @@ protected:
 
 TEST_F(TempDirectoryFixture, TestTraversal) {
 
-    for (const char* name : {"AGENTS.md", "CLAUDE.md", "GEMINI.md", "NOT_AGENT.md"}) 
+    for (const char* name : {"AGENTS.md", "CLAUDE.md", "GEMINI.md", "NOT_AGENT.md", 
+                             "a/AGENTS.md", "a/NOT_AGENT.md", "a/b/CLAUDE.md", "a/b/GEMINI.md", "a/b/c/AGENTS.md"}) 
     {
         createFile(name);
     }
@@ -34,11 +35,16 @@ TEST_F(TempDirectoryFixture, TestTraversal) {
     ConfigFileCollection configs = findConfigs(tempDir);
 
     // Check that only the agent config files are found
-    EXPECT_EQ(configs.getConfigs().size(), 3);
+    EXPECT_EQ(configs.getConfigs().size(), 7);
     EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "AGENTS.md")) > 0);
     EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "CLAUDE.md")) > 0);
     EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "GEMINI.md")) > 0);
     EXPECT_FALSE(configs.getConfigs().count(ConfigFile(tempDir / "NOT_AGENT.md")) > 0);
+    EXPECT_FALSE(configs.getConfigs().count(ConfigFile(tempDir / "a/NOT_AGENT.md")) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/AGENTS.md")) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/CLAUDE.md")) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/GEMINI.md")) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/c/AGENTS.md")) > 0);
 
 }
 
