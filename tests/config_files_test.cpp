@@ -2,15 +2,32 @@
 #include <fstream>
 #include <gtest/gtest.h>
 
-TEST(ConfigFilesTest, TestTraversal) {
-    // Create a temporary directory for testing
-    std::filesystem::path tempDir = std::filesystem::temp_directory_path() / "config_test";
-    std::filesystem::create_directory(tempDir);
+class TempDirectoryFixture : public ::testing::Test {
+protected:
+    std::filesystem::path tempDir;
 
-    // Create some test config files
-    std::vector<std::string> testFiles = {"AGENTS.md", "CLAUDE.md", "GEMINI.md", "NOT_AGENT.md"};
-    for (const auto& filename : testFiles) {
-        std::ofstream(tempDir / filename).put('a'); // Create a simple file
+    void SetUp() override {
+        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+        tempDir = std::filesystem::temp_directory_path() / (std::string("agentlens_") + info->name());
+        std::filesystem::remove_all(tempDir); // Clean up if it already exists
+        std::filesystem::create_directory(tempDir);
+    }
+
+    void createFile(const std::filesystem::path& relative) {
+        auto full = tempDir / relative;
+        std::filesystem::create_directories(full.parent_path());
+        std::ofstream(full).put('a'); // Create a simple file
+    }
+    void TearDown() override {
+        std::filesystem::remove_all(tempDir);
+    }
+};
+
+TEST_F(TempDirectoryFixture, TestTraversal) {
+
+    for (const char* name : {"AGENTS.md", "CLAUDE.md", "GEMINI.md", "NOT_AGENT.md"}) 
+    {
+        createFile(name);
     }
 
     // Call the function to find configs
@@ -23,8 +40,6 @@ TEST(ConfigFilesTest, TestTraversal) {
     EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "GEMINI.md")) > 0);
     EXPECT_FALSE(configs.getConfigs().count(ConfigFile(tempDir / "NOT_AGENT.md")) > 0);
 
-    // Clean up the temporary directory
-    std::filesystem::remove_all(tempDir);
 }
 
 TEST(ConfigFilesTest, TestIsAgentConfig) {
