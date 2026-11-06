@@ -3,13 +3,21 @@
 #include <gtest/gtest.h>
 
 class TempDirectoryFixture : public ::testing::Test {
+private:
+    TempDirectoryFixture& operator=(const TempDirectoryFixture&) = delete;
 protected:
     std::filesystem::path tempDir;
 
     void SetUp() override {
         const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
         tempDir = std::filesystem::temp_directory_path() / (std::string("agentlens_") + info->name());
-        std::filesystem::remove_all(tempDir); // Clean up if it already exists
+        // No throwing
+        std::error_code ec;
+        std::filesystem::remove_all(tempDir, ec); // Clean up if it already exists
+        if (ec)
+        {
+            std::cerr << "Failed to remove existing temp directory: " << ec.message() << std::endl;
+        }
         std::filesystem::create_directory(tempDir);
     }
 
@@ -19,7 +27,13 @@ protected:
         std::ofstream(full).put('a'); // Create a simple file
     }
     void TearDown() override {
-        std::filesystem::remove_all(tempDir);
+        // No throwing
+        std::error_code ec;
+        std::filesystem::remove_all(tempDir, ec);
+        if (ec) 
+        {
+            std::cerr << "Failed to remove temp directory: " << ec.message() << std::endl;
+        }
     }
 };
 
