@@ -20,7 +20,7 @@ protected:
         for (int i = 0; i < 100; ++i) 
         {
             std::filesystem::path testDir = std::filesystem::temp_directory_path() / (std::string("agentlens_") + 
-                info->test_suite_name() + "_" + testName + "_" + std::to_string(testID));
+                testName + "_" + std::to_string(testID));
             std::error_code ec;
             bool success = std::filesystem::create_directory(testDir, ec);
             if (success) {
@@ -32,6 +32,9 @@ protected:
                 break;
             }
             ++testID;
+        }
+        if (tempDir.empty()) {
+            FAIL() << "Failed to create a unique temp directory after 100 attempts.";
         }
     }
 
