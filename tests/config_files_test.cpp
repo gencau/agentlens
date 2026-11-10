@@ -1,6 +1,11 @@
 #include "../agent_configs/config_files.h"
 #include <fstream>
+#include <algorithm>
 #include <gtest/gtest.h>
+
+namespace {
+    int testID = 0;
+}
 
 class TempDirectoryFixture : public ::testing::Test {
 protected:
@@ -8,16 +13,26 @@ protected:
 
     void SetUp() override {
         const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        tempDir = std::filesystem::temp_directory_path() / (std::string("agentlens_") + 
-            info->test_suite_name() + "_" + info->name());
-        // No throwing
-        std::error_code ec;
-        std::filesystem::remove_all(tempDir, ec); // Clean up if it already exists
-        if (ec)
+        std::string testName = info->test_suite_name();
+        testName += "_" + std::string(info->name());
+        std::replace(testName.begin(), testName.end(), '/', '_'); // Replace slashes in test name
+
+        for (int i = 0; i < 100; ++i) 
         {
-            ADD_FAILURE() << "Failed to remove existing temp directory: " << ec.message() << std::endl;
+            std::filesystem::path testDir = std::filesystem::temp_directory_path() / (std::string("agentlens_") + 
+                info->test_suite_name() + "_" + testName + "_" + std::to_string(testID));
+            std::error_code ec;
+            bool success = std::filesystem::create_directory(testDir, ec);
+            if (success) {
+                tempDir = testDir;
+                break;
+            }
+            else if (ec) {
+                FAIL() << "Failed to create temp directory: " << ec.message();
+                break;
+            }
+            ++testID;
         }
-        std::filesystem::create_directory(tempDir);
     }
 
     void createFile(const std::filesystem::path& relative) {
@@ -26,12 +41,14 @@ protected:
         std::ofstream(full).put('a'); // Create a simple file
     }
     void TearDown() override {
+        if (tempDir.empty()) return; // Nothing to clean up
+        
         // No throwing
         std::error_code ec;
         std::filesystem::remove_all(tempDir, ec);
         if (ec) 
         {
-            ADD_FAILURE() << "Failed to remove temp directory: " << ec.message() << std::endl;
+            ADD_FAILURE() << "Failed to remove temp directory: " << ec.message();
         }
     }
 };
