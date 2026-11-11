@@ -66,18 +66,19 @@ TEST_F(TempDirectoryFixture, TestTraversal) {
 
     // Call the function to find configs
     ConfigFileCollection configs = findConfigs(tempDir);
+    ConfigType type = ConfigType::Context; // default value, change this
 
     // Check that only the agent config files are found
     EXPECT_EQ(configs.getConfigs().size(), 7);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "AGENTS.md")) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "CLAUDE.md")) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "GEMINI.md")) > 0);
-    EXPECT_FALSE(configs.getConfigs().count(ConfigFile(tempDir / "NOT_AGENT.md")) > 0);
-    EXPECT_FALSE(configs.getConfigs().count(ConfigFile(tempDir / "a/NOT_AGENT.md")) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/AGENTS.md")) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/CLAUDE.md")) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/GEMINI.md")) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/c/AGENTS.md")) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "AGENTS.md", type)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "CLAUDE.md", type)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "GEMINI.md", type)) > 0);
+    EXPECT_FALSE(configs.getConfigs().count(ConfigFile(tempDir / "NOT_AGENT.md", type)) > 0);
+    EXPECT_FALSE(configs.getConfigs().count(ConfigFile(tempDir / "a/NOT_AGENT.md", type)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/AGENTS.md", type)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/CLAUDE.md", type)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/GEMINI.md", type)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/c/AGENTS.md", type)) > 0);
 
 }
 
@@ -90,10 +91,11 @@ TEST(ConfigFilesTest, TestIsAgentConfig) {
 
 TEST(ConfigFilesTest, TestUnique) {
     ConfigFileCollection configs;
-    configs.addConfig(ConfigFile("AGENTS.md"));
-    configs.addConfig(ConfigFile("CLAUDE.md"));
-    configs.addConfig(ConfigFile("AGENTS.md")); // Duplicate
-    configs.addConfig(ConfigFile("test/AGENTS.md")); // Different path, same filename
+    ConfigType type = ConfigType::Context;
+    configs.addConfig(ConfigFile("AGENTS.md", type));
+    configs.addConfig(ConfigFile("CLAUDE.md", type));
+    configs.addConfig(ConfigFile("AGENTS.md", type)); // Duplicate
+    configs.addConfig(ConfigFile("test/AGENTS.md", type)); // Different path, same filename
 
     EXPECT_EQ(configs.getConfigs().size(), 3); // Should only have 3 unique entries
 }
@@ -102,10 +104,11 @@ TEST(ConfigFilesTest, TestOrdering)
 {
     // Ordering is alphabetical
     ConfigFileCollection configs;
-    configs.addConfig(ConfigFile("B.md"));
-    configs.addConfig(ConfigFile("A.md"));
-    configs.addConfig(ConfigFile("C.md"));
-    configs.addConfig(ConfigFile("./claude/AGENTS.md"));
+    ConfigType type = ConfigType::Context;
+    configs.addConfig(ConfigFile("B.md", type));
+    configs.addConfig(ConfigFile("A.md", type));
+    configs.addConfig(ConfigFile("C.md", type));
+    configs.addConfig(ConfigFile("./claude/AGENTS.md", type));
 
     auto it = configs.getConfigs().begin();
     EXPECT_EQ(it->getPath(), "./claude/AGENTS.md");

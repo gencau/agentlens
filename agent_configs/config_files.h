@@ -1,13 +1,16 @@
 #pragma once
 
+#include "config_types.h"
 #include <set>
 #include <filesystem>
 
 class ConfigFile {
     std::filesystem::path path;
+    ConfigType type;
 public:
-    ConfigFile(const std::filesystem::path& p) : path(p) {}
+    ConfigFile(const std::filesystem::path& p, ConfigType t) : path(p), type(t) {}
     const std::filesystem::path& getPath() const { return path; }
+    ConfigType getType() const { return type; }
     std::string getFilename() const { return path.filename().string(); }
 };
 
