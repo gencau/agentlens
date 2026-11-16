@@ -1,4 +1,5 @@
 #include "../agent_configs/config_files.h"
+#include "../agent_configs/config_types.h"
 #include <fstream>
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -118,4 +119,21 @@ TEST(ConfigFilesTest, TestOrdering)
     EXPECT_EQ(it->getPath(), "B.md");
     ++it;
     EXPECT_EQ(it->getPath(), "C.md");
+}
+
+TEST(ConfigTypeTest, TestConfigType) {
+    std::optional<ConfigType> type = classifyConfig("AGENTS.md");
+    EXPECT_TRUE(type.has_value());
+    EXPECT_EQ(type.value(), ConfigType::Context);
+
+    type = classifyConfig("CLAUDE.md");
+    EXPECT_TRUE(type.has_value());
+    EXPECT_EQ(type.value(), ConfigType::Context);
+
+    type = classifyConfig("GEMINI.md");
+    EXPECT_TRUE(type.has_value());
+    EXPECT_EQ(type.value(), ConfigType::Context);
+    
+    type = classifyConfig("NOT_AGENT.md");
+    EXPECT_FALSE(type.has_value());
 }

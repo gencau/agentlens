@@ -7,7 +7,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(agentlens_core
     agent_configs/config_files.cpp
-    traversal/read_files.cpp)
+    traversal/read_files.cpp
+    agent_configs/config_types.cpp)
 target_include_directories(agentlens_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(agentlens_core PRIVATE -Wall -Wextra -Wpedantic)
 
