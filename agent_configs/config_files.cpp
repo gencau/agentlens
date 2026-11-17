@@ -12,8 +12,7 @@ ConfigFileCollection findConfigs(const std::filesystem::path& root)
     {
         if (entry.is_regular_file()) 
         {
-            std::optional<ConfigType> type = classifyConfig(entry.path().filename().string());
-            if (type.has_value()) 
+            if (auto type = classifyConfig(entry.path())) 
             {
                 configs.addConfig({entry.path(), type.value()});
             }
