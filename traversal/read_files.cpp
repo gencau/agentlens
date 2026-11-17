@@ -31,10 +31,6 @@ static void printOne(const fs::path& p, FileType type, size_t depth = 0, char da
             break;
         case FileType::REGULAR_FILE:
             std::cout << "[FILE] " << p.filename() << '\n';
-            if (isAgentConfig(p.filename().string())) 
-            {
-                std::cout << indentation << "(This is an agent config file)" << '\n';
-            }
             break;
         case FileType::OTHER:
             std::cout << "[OTHER] " << p.filename() << '\n';

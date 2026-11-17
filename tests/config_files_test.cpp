@@ -83,13 +83,6 @@ TEST_F(TempDirectoryFixture, TestTraversal) {
 
 }
 
-TEST(ConfigFilesTest, TestIsAgentConfig) {
-    EXPECT_TRUE(isAgentConfig("AGENTS.md"));
-    EXPECT_TRUE(isAgentConfig("CLAUDE.md"));
-    EXPECT_TRUE(isAgentConfig("GEMINI.md"));
-    EXPECT_FALSE(isAgentConfig("NOT_AGENT.md"));
-}
-
 TEST(ConfigFilesTest, TestUnique) {
     ConfigFileCollection configs;
     ConfigType type = ConfigType::Context;

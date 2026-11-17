@@ -19,7 +19,12 @@ struct ConfigFileComparator
     bool operator()(const ConfigFile& lhs, const ConfigFile& rhs) const 
     {
         // check alphabetical order of the paths 
-        return lhs.getPath() < rhs.getPath();
+        if (lhs.getPath() != rhs.getPath())
+        {
+            return lhs.getPath() < rhs.getPath();
+        }
+        // If paths are the same, compare by type
+        return lhs.getType() < rhs.getType();
     }
 };
 
@@ -33,4 +38,3 @@ public:
 };
 
 extern ConfigFileCollection findConfigs(const std::filesystem::path& root);
-extern bool isAgentConfig(const std::string_view filename);
