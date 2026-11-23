@@ -19,12 +19,7 @@ struct ConfigFileComparator
     bool operator()(const ConfigFile& lhs, const ConfigFile& rhs) const 
     {
         // check alphabetical order of the paths 
-        if (lhs.getPath() != rhs.getPath())
-        {
-            return lhs.getPath() < rhs.getPath();
-        }
-        // If paths are the same, compare by type
-        return lhs.getType() < rhs.getType();
+        return lhs.getPath() < rhs.getPath();
     }
 };
 
