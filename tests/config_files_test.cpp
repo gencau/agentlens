@@ -129,4 +129,23 @@ TEST(ConfigTypeTest, TestConfigType) {
     
     type = classifyConfig("NOT_AGENT.md");
     EXPECT_FALSE(type.has_value());
+
+    type = classifyConfig(".claude/skills/SKILL.md");
+    EXPECT_TRUE(type.has_value());
+    EXPECT_EQ(type.value(), ConfigType::Skill);
+
+    type = classifyConfig(".claude/SKILL.md");
+    EXPECT_FALSE(type.has_value());
+
+    type = classifyConfig(".claude/skills/my-skill/SKILL.md");
+    EXPECT_TRUE(type.has_value());
+    EXPECT_EQ(type.value(), ConfigType::Skill);
+
+    type = classifyConfig(".gemini/skills/SKILL.md");
+    EXPECT_TRUE(type.has_value());
+    EXPECT_EQ(type.value(), ConfigType::Skill);
+
+    type = classifyConfig(".agents/skills/the-skill/SKILL.md");
+    EXPECT_TRUE(type.has_value());
+    EXPECT_EQ(type.value(), ConfigType::Skill);
 }
