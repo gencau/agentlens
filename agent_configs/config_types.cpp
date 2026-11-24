@@ -9,12 +9,13 @@ constexpr std::array<std::string_view, 3> agentConfigFiles = {
     "GEMINI.md"
 };
 
-constexpr std::array<std::string_view, 5> skillConfigFilePaths = {
+constexpr std::array<std::string_view, 6> skillConfigFilePaths = {
     ".claude",
     ".agents",
     ".gemini",
     ".cursor",
-    ".github"
+    ".github",
+    ".codex"
 };
 
 static bool isSkillsFile(const std::filesystem::path& path)
