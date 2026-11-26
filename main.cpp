@@ -24,13 +24,19 @@ int main(int argc, char* argv[]) {
     std::cout << "Found " << configs.getConfigs().size() << " agent config files in directory: " << directory << std::endl;
 
     // TESTING
-    std::string treePath("/Users/gen/workspace/agentlens/tests/live_data/tree.json");
+    std::string treePath("/Users/gen/workspace/agentlens/tests/live_data/claude.json");
     std::vector<std::filesystem::path> paths = parseFilesFromJson(treePath);
 
+    ConfigFileCollection jsonConfigs;
     for (auto path : paths)
     {
-        std::cout << path.string() << '\n';
+        if (auto type = classifyConfig(path)) 
+        {
+            jsonConfigs.addConfig({path, type.value()});
+        }
     }
+    std::cout << "JSON configurations: " << '\n';
+    jsonConfigs.print(); 
 
     return 0;
 }
