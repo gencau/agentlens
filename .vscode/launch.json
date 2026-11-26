@@ -15,6 +15,21 @@
             // to type the path at the prompt in an external Terminal instead.
             "externalConsole": false,
             "preLaunchTask": "CMake: build (Debug)"
+        },
+        {
+            "name": "Debug server",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/agentlens_server/agentlens_server",
+            "args": ["/Users/gen/workspace/temp"],
+            "cwd": "${workspaceFolder}/agentlens_server",
+            "stopAtEntry": false,
+            "MIMode": "lldb",
+            // The directory comes from "args", so no stdin is needed and output
+            // goes to the Debug Console. Set this to true (and remove "args")
+            // to type the path at the prompt in an external Terminal instead.
+            "externalConsole": false,
+            "preLaunchTask": "CMake: build (Debug)"
         }
     ]
 }

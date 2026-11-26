@@ -1,7 +1,9 @@
 #include <iostream>
 #include <httplib.h>
+#include <nlohmann/json.hpp>
 
 using namespace httplib;
+using nlohmann::json;
 
 int main() 
 {
@@ -13,12 +15,40 @@ int main()
     return -1;
   }
 
-  svr.Get("/api/health", [=](const Request & /*req*/, Response &res) {
-    res.set_content("{'status':'ok'}\n", "text/json");
+  svr.Get("/api/health", [](const Request & /*req*/, Response &res) 
+  {
+    json object;
+    object["status"] = 200;
+    res.set_content(object.dump(), "application/json");
     res.status = 200;
   });
 
-  svr.listen("localhost", 8080);
+  svr.Get("/api/analyze", [](const Request & req, Response &res) 
+  {
+      if (req.has_param("repo") == false)
+      {
+        res.status = 400;
+        res.set_content(R"({"error":"missing 'repo' param"})", "application/json");
+        return;
+      }
+      std::string repo_name(req.get_param_value("repo"));
+      json object;
+      object["repo"] = repo_name;
+      object["count"] = 1;
 
+      json file;
+      file["path"] = "CLAUDE.md";
+      file["type"] = "Context";
+      object["files"] = file;
+
+      res.set_content(object.dump(), "application/json");
+      res.status = 200;
+  });
+
+  if (svr.listen("localhost", 8080) == false)
+  {
+    std::cerr << "Server NOT listening on port 8080, exiting" << '\n';
+    return -1;
+  }
   return 0;
 }

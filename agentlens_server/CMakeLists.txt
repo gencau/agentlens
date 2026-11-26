@@ -15,4 +15,7 @@ FetchContent_Declare(cpp-httplib
     URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.67.0.zip)
 FetchContent_MakeAvailable(cpp-httplib)
 
-target_link_libraries(agentlens_server PRIVATE httplib::httplib)
+FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz)
+FetchContent_MakeAvailable(json)
+
+target_link_libraries(agentlens_server PRIVATE httplib::httplib PUBLIC nlohmann_json::nlohmann_json)
