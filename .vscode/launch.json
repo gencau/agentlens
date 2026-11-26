@@ -5,9 +5,9 @@
             "name": "Debug agentlens",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/agentlens",
+            "program": "${workspaceFolder}/agentlens_core/build/agentlens",
             "args": ["/Users/gen/workspace/temp"],
-            "cwd": "${workspaceFolder}",
+            "cwd": "${workspaceFolder}/agentlens_core",
             "stopAtEntry": false,
             "MIMode": "lldb",
             // The directory comes from "args", so no stdin is needed and output
