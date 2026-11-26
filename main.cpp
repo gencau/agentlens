@@ -25,7 +25,7 @@ int main(int argc, char* argv[]) {
     std::cout << "Found " << configs.getConfigs().size() << " agent config files in directory: " << directory << std::endl;
 
     // TESTING
-    std::string treePath("/Users/gen/workspace/agentlens/tests/live_data/tourlou.json");
+    std::string treePath("/Users/gen/workspace/agentlens/tests/live_data/claude.json");
     
 
     json jsonFile;

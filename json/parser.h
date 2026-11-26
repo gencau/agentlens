@@ -6,4 +6,4 @@
 #include <nlohmann/json.hpp>
 
 extern nlohmann::json getJson(const std::string& filename);
-extern std::vector<std::filesystem::path> parseFilesFromJson(nlohmann::json jsonFile);
+extern std::vector<std::filesystem::path> parseFilesFromJson(const nlohmann::json& jsonFile);
