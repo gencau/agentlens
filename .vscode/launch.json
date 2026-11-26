@@ -5,7 +5,7 @@
             "name": "Debug agentlens",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/agentlens_core/build/agentlens",
+            "program": "${workspaceFolder}/build/agentlens_core/agentlens",
             "args": ["/Users/gen/workspace/temp"],
             "cwd": "${workspaceFolder}/agentlens_core",
             "stopAtEntry": false,
