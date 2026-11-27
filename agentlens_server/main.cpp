@@ -47,11 +47,11 @@ int main()
       object["repo"] = repo_name;
       object["count"] = 1;
 
-      std::vector<json> files;
       json file;
       file["path"] = "CLAUDE.md";
       file["type"] = "Context";
-      files.push_back(file);
+
+      json files = json::array({file});
       object["files"] = files;
 
       res.set_content(object.dump(), "application/json");
