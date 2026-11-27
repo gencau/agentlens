@@ -6,9 +6,13 @@
 using namespace httplib;
 using nlohmann::json;
 
+// AGENTLENS_CERT_DIR is set by CMake (see agentlens_server/CMakeLists.txt).
+static const std::string SERVER_CERT_FILE = std::string(AGENTLENS_CERT_DIR) + "/cert.pem";
+static const std::string SERVER_PRIVATE_KEY_FILE = std::string(AGENTLENS_CERT_DIR) + "/key.pem";
+
 int main() 
 {
-  Server svr;
+  SSLServer svr(SERVER_CERT_FILE.c_str(), SERVER_PRIVATE_KEY_FILE.c_str());
 
   if (!svr.is_valid()) 
   {

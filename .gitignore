@@ -1,2 +1,5 @@
 build/
 .DS_Store
+
+# TLS certificates and private keys (generate locally with mkcert)
+*.pem
