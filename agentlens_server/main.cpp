@@ -1,4 +1,5 @@
 #include <iostream>
+#include <vector>
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 
@@ -32,14 +33,26 @@ int main()
         return;
       }
       std::string repo_name(req.get_param_value("repo"));
+
+      // in the end this will have to validate the name is valid
+      // against available GitHub repos.
+      if (repo_name.empty() || repo_name.find("/") == std::string::npos)
+      {
+        res.status = 400;
+        res.set_content(R"({"error":"invalid 'repo' param"})", "application/json");
+        return;
+      }
+
       json object;
       object["repo"] = repo_name;
       object["count"] = 1;
 
+      std::vector<json> files;
       json file;
       file["path"] = "CLAUDE.md";
       file["type"] = "Context";
-      object["files"] = file;
+      files.push_back(file);
+      object["files"] = files;
 
       res.set_content(object.dump(), "application/json");
       res.status = 200;
