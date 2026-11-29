@@ -53,12 +53,9 @@ int main()
         return;
       }
 
-      std::optional<GitHubRepo> metadataOpt;
-      if ((metadataOpt = getGitHubRepo(repo_name)).has_value())
+      GitHubRepo gitHubRepo = getGitHubRepo(repo_name);
+      if (gitHubRepo.m_metadata.responseStatus == 200)
       {
-        // Get repo metadata
-        GitHubRepo gitHubRepo = metadataOpt.value();
-
         // Get main branch
         GitHubMetadata metadata = gitHubRepo.m_metadata;
         std::string defaultBranch = metadata.defaultBranch;
@@ -97,14 +94,14 @@ int main()
         else
         {
             // something wong
-            res.set_content("Could not get tree for repository " + repo_name + metadata.error, "text/html");
-            res.status = metadata.responseStatus;
+            res.set_content("Could not get tree for repository " + repo_name + ": " + treeMetadata.error, "text/html");
+            res.status = treeMetadata.responseStatus;
         }
       }
       else
       {
-        res.set_content("Invalid repository name.", "text/html");
-        res.status = 400;
+        res.set_content(gitHubRepo.m_metadata.error, "text/html");
+        res.status = gitHubRepo.m_metadata.responseStatus;
       }
   });
 

@@ -12,7 +12,7 @@ static bool isResponseValid(const Result& res, GitHubMetadata& metadata)
     if (!res)
     {
         metadata.error = "GitHub request failed: " + httplib::to_string(res.error());
-        metadata.responseStatus = 0;
+        metadata.responseStatus = 502;
         return false;
     }
 
@@ -30,8 +30,8 @@ static bool isResponseValid(const Result& res, GitHubMetadata& metadata)
         return false;
     }
 
-    json body = json::parse(res->body, nullptr, /*allow_exceptions=*/false);
-    if (body.is_discarded())
+    metadata.body = json::parse(res->body, nullptr, /*allow_exceptions=*/false);
+    if (metadata.body.is_discarded())
     {
         metadata.error = "GitHub returned invalid JSON";
         return false;
@@ -54,7 +54,7 @@ static void initGitHubClient(Client& client)
     client.set_read_timeout(10);
 }
 
-std::optional<GitHubRepo> getGitHubRepo(std::string_view repo_string)
+GitHubRepo getGitHubRepo(std::string_view repo_string)
 {
     Client client(GITHUB_API_PREFIX);
     initGitHubClient(client);
@@ -63,16 +63,11 @@ std::optional<GitHubRepo> getGitHubRepo(std::string_view repo_string)
     GitHubMetadata metadata;
 
     bool valid = isResponseValid(res, metadata);
-
     if (valid)
-    {
-        json msg = json::parse(res->body);
-        metadata.defaultBranch = msg["default_branch"];
+        metadata.defaultBranch = metadata.body["default_branch"];
 
-        GitHubRepo repo(std::string(repo_string), metadata);
-        return repo;
-    }
-    return std::nullopt;
+    GitHubRepo repo(std::string(repo_string), metadata);
+    return repo;
 }
 
 tuple<optional<json>,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view default_branch)
@@ -87,11 +82,10 @@ tuple<optional<json>,GitHubMetadata> getGitHubTree(std::string_view repo_string,
     bool valid = isResponseValid(res, metadata);
     if (valid)
     {
-        json jsonBody = json::parse(res->body);
-        if (!jsonBody.is_discarded())
+        if (!metadata.body.is_discarded())
         {
-            metadata.complete = jsonBody["truncated"] == false;
-            return tuple(jsonBody, metadata);
+            metadata.complete = metadata.body["truncated"] == false;
+            return tuple(metadata.body, metadata);
         }
         else
             metadata.error = "Invalid JSON!";

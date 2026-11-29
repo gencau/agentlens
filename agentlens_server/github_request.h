@@ -10,6 +10,7 @@ struct GitHubMetadata
     bool complete;
     int responseStatus;
     std::string error;
+    nlohmann::json body;
 };
 
 struct GitHubRepo
@@ -20,5 +21,5 @@ struct GitHubRepo
     GitHubMetadata m_metadata;
 };
 
-extern std::optional<GitHubRepo> getGitHubRepo(std::string_view repo_string);
+extern GitHubRepo getGitHubRepo(std::string_view repo_string);
 extern std::tuple<std::optional<nlohmann::json>,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view default_branch);
