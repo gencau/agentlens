@@ -53,10 +53,17 @@ int main()
         return;
       }
 
-      if (repoExists(repo_name))
+      std::optional<json> metadataOpt;
+      if ((metadataOpt = getGitHubRepo(repo_name)).has_value())
       {
+        // Get repo metadata
+        json metadata = metadataOpt.value();
+
+        // Get main branch
+        std::string defaultBranch = metadata["default_branch"];
+
         // now get the json tree
-        std::optional<json> tree = getGitHubTree(repo_name);
+        std::optional<json> tree = getGitHubTree(repo_name, defaultBranch);
         if (tree.has_value())
         {
             json theTree = *tree;
