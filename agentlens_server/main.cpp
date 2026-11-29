@@ -73,34 +73,26 @@ int main()
         if (optTree.has_value())
         {
             json jsonTree = optTree.value();
-            if (jsonTree.is_discarded() == false)
+            std::vector<std::filesystem::path> files = parseFilesFromJson(jsonTree);
+            std::vector<std::filesystem::path> agentConfigs;
+
+            for (auto file : files)
             {
-                std::vector<std::filesystem::path> files = parseFilesFromJson(jsonTree);
-                std::vector<std::filesystem::path> agentConfigs;
-
-                for (auto file : files)
-                {
-                    // now get list of agent configuration files
-                    if (auto type = classifyConfig(file))
-                        agentConfigs.push_back(file);
-                }
-
-                // Now build the response
-                json response;
-                response["repository"] = repo_name;
-                response["branch"] = defaultBranch;
-                response["complete"] = treeMetadata.complete;
-                response["count"] = agentConfigs.size();
-                response["files"] = agentConfigs;
-
-                res.set_content(json(response).dump(), "application/json");
-                res.status = 200;
+                // now get list of agent configuration files
+                if (auto type = classifyConfig(file))
+                    agentConfigs.push_back(file);
             }
-            else
-            {
-                res.set_content("Invalid JSON!", "text/html");
-                res.status = 400;
-            }
+
+            // Now build the response
+            json response;
+            response["repository"] = repo_name;
+            response["branch"] = defaultBranch;
+            response["complete"] = treeMetadata.complete;
+            response["count"] = agentConfigs.size();
+            response["files"] = agentConfigs;
+
+            res.set_content(json(response).dump(), "application/json");
+            res.status = 200;
         }
         else
         {

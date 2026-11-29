@@ -36,7 +36,7 @@ static bool isResponseValid(const Result& res, GitHubMetadata& metadata)
         metadata.error = "GitHub returned invalid JSON";
         return false;
     }
-    metadata.complete = body["truncated"] == false;
+
     return true;
 }
 
@@ -87,7 +87,14 @@ tuple<optional<json>,GitHubMetadata> getGitHubTree(std::string_view repo_string,
     bool valid = isResponseValid(res, metadata);
     if (valid)
     {
-        return tuple(json::parse(res->body), metadata);
+        json jsonBody = json::parse(res->body);
+        if (!jsonBody.is_discarded())
+        {
+            metadata.complete = jsonBody["truncated"] == false;
+            return tuple(jsonBody, metadata);
+        }
+        else
+            metadata.error = "Invalid JSON!";
     }
     return tuple(nullopt, metadata);
 }
