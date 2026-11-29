@@ -7,46 +7,87 @@ using namespace httplib;
 
 static const std::string GITHUB_API_PREFIX = "https://api.github.com/";
 
-std::optional<nlohmann::json> getGitHubRepo(std::string_view repo_string)
+static bool isResponseValid(const Result& res, GitHubMetadata& metadata)
+{
+    if (!res)
+    {
+        metadata.error = "GitHub request failed: " + httplib::to_string(res.error());
+        metadata.responseStatus = 0;
+        return false;
+    }
+
+    metadata.responseStatus = res->status;
+    if (metadata.responseStatus != 200)
+    {
+        // Detect rate limits
+        if ((metadata.responseStatus == 403 || metadata.responseStatus == 429) &&
+            res->get_header_value("x-ratelimit-remaining") == "0")
+            metadata.error = "GitHub rate limit reached";
+        else
+        {
+            metadata.error = "GitHub returned HTTP " + std::to_string(metadata.responseStatus);
+        }
+        return false;
+    }
+
+    json body = json::parse(res->body, nullptr, /*allow_exceptions=*/false);
+    if (body.is_discarded())
+    {
+        metadata.error = "GitHub returned invalid JSON";
+        return false;
+    }
+    metadata.complete = body["truncated"] == false;
+    return true;
+}
+
+static void initGitHubClient(Client& client)
 {
     // Create httplib https client
-    Client client(GITHUB_API_PREFIX);
     client.set_default_headers({
         {"User-Agent", "agentlens"},
         {"Accept", "application/vnd.github+json"}
     });
 
-    auto res = client.Get("/repos/" + std::string(repo_string));
+    // renamed repos answer with a 301 redirect
+    client.set_follow_location(true);
+    client.set_connection_timeout(5);
+    client.set_read_timeout(10);
+}
 
-    try
+std::optional<GitHubRepo> getGitHubRepo(std::string_view repo_string)
+{
+    Client client(GITHUB_API_PREFIX);
+    initGitHubClient(client);
+
+    auto res = client.Get("/repos/" + std::string(repo_string));
+    GitHubMetadata metadata;
+
+    bool valid = isResponseValid(res, metadata);
+
+    if (valid)
     {
-        return json::parse(res->body);
-    }
-    catch(const std::exception& e)
-    {
-        std::cerr << e.what() << '\n';
+        json msg = json::parse(res->body);
+        metadata.defaultBranch = msg["default_branch"];
+
+        GitHubRepo repo(std::string(repo_string), metadata);
+        return repo;
     }
     return std::nullopt;
 }
 
-std::optional<nlohmann::json> getGitHubTree(std::string_view repo_string, std::string_view default_branch)
+tuple<optional<json>,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view default_branch)
 {
-        // Create httplib https client
+    // Create httplib https client
     Client client(GITHUB_API_PREFIX);
-    client.set_default_headers({
-        {"User-Agent", "agentlens"},
-        {"Accept", "application/vnd.github+json"}
-    });
+    initGitHubClient(client);
 
     auto res = client.Get("/repos/" + std::string(repo_string) + "/git/trees/" + std::string(default_branch) + "?recursive=1");
 
-    try
+    GitHubMetadata metadata;
+    bool valid = isResponseValid(res, metadata);
+    if (valid)
     {
-        return json::parse(res->body);
+        return tuple(json::parse(res->body), metadata);
     }
-    catch(const std::exception& e)
-    {
-        std::cerr << e.what() << '\n';
-    }
-    return std::nullopt;
+    return tuple(nullopt, metadata);
 }

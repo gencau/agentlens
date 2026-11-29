@@ -53,38 +53,60 @@ int main()
         return;
       }
 
-      std::optional<json> metadataOpt;
+      std::optional<GitHubRepo> metadataOpt;
       if ((metadataOpt = getGitHubRepo(repo_name)).has_value())
       {
         // Get repo metadata
-        json metadata = metadataOpt.value();
+        GitHubRepo gitHubRepo = metadataOpt.value();
 
         // Get main branch
-        std::string defaultBranch = metadata["default_branch"];
+        GitHubMetadata metadata = gitHubRepo.m_metadata;
+        std::string defaultBranch = metadata.defaultBranch;
 
         // now get the json tree
-        std::optional<json> tree = getGitHubTree(repo_name, defaultBranch);
-        if (tree.has_value())
+        tuple<optional<json>,GitHubMetadata> tree = getGitHubTree(gitHubRepo.m_repoName, defaultBranch);
+        GitHubMetadata treeMetadata;
+        optional<json> optTree;
+
+        tie(optTree, treeMetadata) = tree;
+
+        if (optTree.has_value())
         {
-            json theTree = *tree;
-            std::vector<std::filesystem::path> files = parseFilesFromJson(theTree);
-            std::vector<std::filesystem::path> agentConfigs;
-
-            for (auto file : files)
+            json jsonTree = optTree.value();
+            if (jsonTree.is_discarded() == false)
             {
-                // now get list of agent configuration files
-                if (auto type = classifyConfig(file))
-                    agentConfigs.push_back(file);
-            }
+                std::vector<std::filesystem::path> files = parseFilesFromJson(jsonTree);
+                std::vector<std::filesystem::path> agentConfigs;
 
-            res.set_content(json(agentConfigs).dump(), "application/json");
-            res.status = 200;
+                for (auto file : files)
+                {
+                    // now get list of agent configuration files
+                    if (auto type = classifyConfig(file))
+                        agentConfigs.push_back(file);
+                }
+
+                // Now build the response
+                json response;
+                response["repository"] = repo_name;
+                response["branch"] = defaultBranch;
+                response["complete"] = treeMetadata.complete;
+                response["count"] = agentConfigs.size();
+                response["files"] = agentConfigs;
+
+                res.set_content(json(response).dump(), "application/json");
+                res.status = 200;
+            }
+            else
+            {
+                res.set_content("Invalid JSON!", "text/html");
+                res.status = 400;
+            }
         }
         else
         {
             // something wong
-            res.set_content("Could not get tree for repository " + repo_name, "text/html");
-            res.status = 400;
+            res.set_content("Could not get tree for repository " + repo_name + metadata.error, "text/html");
+            res.status = metadata.responseStatus;
         }
       }
       else
