@@ -6,7 +6,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(HTTPLIB_REQUIRE_OPENSSL ON CACHE BOOL "" FORCE)
 
-add_executable(agentlens_server main.cpp)
+add_executable(agentlens_server 
+                main.cpp
+                github_request.cpp)
 target_compile_options(agentlens_server PRIVATE -Wall -Wextra -Wpedantic)
 
 # Dependencies
@@ -18,7 +20,7 @@ FetchContent_MakeAvailable(cpp-httplib)
 FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz)
 FetchContent_MakeAvailable(json)
 
-target_link_libraries(agentlens_server PRIVATE httplib::httplib PUBLIC nlohmann_json::nlohmann_json)
+target_link_libraries(agentlens_server PRIVATE httplib::httplib PUBLIC nlohmann_json::nlohmann_json PUBLIC agentlens_core)
 
 # Absolute path to the certs folder on whatever machine configures the build,
 # so the server finds its cert/key no matter which directory it is started from.

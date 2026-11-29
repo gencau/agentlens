@@ -2,9 +2,15 @@
 #include <vector>
 #include <httplib.h>
 #include <nlohmann/json.hpp>
+#include <filesystem>
+#include "../agentlens_core/json/parser.h"
+#include "../agentlens_core/agent_configs/config_files.h"
+
+#include "github_request.h"
 
 using namespace httplib;
 using nlohmann::json;
+using namespace std;
 
 // AGENTLENS_CERT_DIR is set by CMake (see agentlens_server/CMakeLists.txt).
 static const std::string SERVER_CERT_FILE = std::string(AGENTLENS_CERT_DIR) + "/cert.pem";
@@ -47,19 +53,38 @@ int main()
         return;
       }
 
-      json object;
-      object["repo"] = repo_name;
-      object["count"] = 1;
+      if (repoExists(repo_name))
+      {
+        // now get the json tree
+        std::optional<json> tree = getGitHubTree(repo_name);
+        if (tree.has_value())
+        {
+            json theTree = *tree;
+            std::vector<std::filesystem::path> files = parseFilesFromJson(theTree);
+            std::vector<std::filesystem::path> agentConfigs;
 
-      json file;
-      file["path"] = "CLAUDE.md";
-      file["type"] = "Context";
+            for (auto file : files)
+            {
+                // now get list of agent configuration files
+                if (auto type = classifyConfig(file))
+                    agentConfigs.push_back(file);
+            }
 
-      json files = json::array({file});
-      object["files"] = files;
-
-      res.set_content(object.dump(), "application/json");
-      res.status = 200;
+            res.set_content(json(agentConfigs).dump(), "application/json");
+            res.status = 200;
+        }
+        else
+        {
+            // something wong
+            res.set_content("Could not get tree for repository " + repo_name, "text/html");
+            res.status = 400;
+        }
+      }
+      else
+      {
+        res.set_content("Invalid repository name.", "text/html");
+        res.status = 400;
+      }
   });
 
   if (svr.listen("localhost", 8080) == false)
