@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AgentLens</title>
+    <link rel="stylesheet" href="styles/style.css">
+</head>
+<body>
+    <main>
+        <h1>AgentLens</h1>
+        <p class="subtitle">Find the AI agent configuration files in a GitHub repository.</p>
+
+        <form id="analyze-form">
+            <div class="field">
+                <label for="repo">GitHub repository</label>
+                <input id="repo" name="repo" type="text" placeholder="owner/repo"
+                       required autocomplete="off" spellcheck="false"
+                       pattern="[^/\s]+/[^/\s]+" title="Use the form owner/repo">
+            </div>
+            <button type="submit" id="analyze-button">Analyze</button>
+        </form>
+
+        <section id="results" aria-live="polite">
+            <p class="placeholder">Results will appear here.</p>
+        </section>
+    </main>
+
+    <script src="js/scripts.js"></script>
+</body>
+</html>

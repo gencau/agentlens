@@ -105,6 +105,8 @@ int main()
       }
   });
 
+  svr.set_mount_point("/", AGENTLENS_WEB_DIR);
+
   if (svr.listen("localhost", 8080) == false)
   {
     std::cerr << "Server NOT listening on port 8080, exiting" << '\n';

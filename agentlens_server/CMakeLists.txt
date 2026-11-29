@@ -25,4 +25,5 @@ target_link_libraries(agentlens_server PRIVATE httplib::httplib PUBLIC nlohmann_
 # Absolute path to the certs folder on whatever machine configures the build,
 # so the server finds its cert/key no matter which directory it is started from.
 target_compile_definitions(agentlens_server PRIVATE
-    AGENTLENS_CERT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/certs")
+    AGENTLENS_CERT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/certs"
+    AGENTLENS_WEB_DIR="${CMAKE_SOURCE_DIR}/web")

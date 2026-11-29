@@ -1,0 +1,123 @@
+:root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --text: #1d2125;
+    --muted: #5f6b76;
+    --border: #d6dbe0;
+    --accent: #2563eb;
+    --accent-text: #ffffff;
+    --error: #b42318;
+    --error-bg: #fef3f2;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #15181c;
+        --panel: #1e2227;
+        --text: #e6e9ec;
+        --muted: #9aa4ad;
+        --border: #343a41;
+        --accent: #4f8cff;
+        --accent-text: #0b1220;
+        --error: #ff8a80;
+        --error-bg: #2b1a1a;
+    }
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    padding: 40px 16px;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+main {
+    max-width: 720px;
+    margin: 0 auto;
+}
+
+h1 { margin: 0 0 4px; font-size: 1.6rem; }
+.subtitle { margin: 0 0 24px; color: var(--muted); }
+
+form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: flex-end;
+}
+
+.field { flex: 1 1 280px; }
+
+label {
+    display: block;
+    margin-bottom: 4px;
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+}
+
+input:focus, button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+button {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 6px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+button:disabled { opacity: 0.6; cursor: default; }
+
+#results {
+    margin-top: 24px;
+    padding: 16px 20px;
+    min-height: 80px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+}
+
+#results .placeholder { color: var(--muted); margin: 0; }
+
+#results.error {
+    border-color: var(--error);
+    background: var(--error-bg);
+    color: var(--error);
+}
+
+.summary {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 16px;
+    margin: 0 0 16px;
+}
+
+.summary dt { color: var(--muted); }
+.summary dd { margin: 0; overflow-wrap: anywhere; }
+
+.files {
+    margin: 0;
+    padding-left: 20px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.9rem;
+}
+
+.files li { overflow-wrap: anywhere; }
