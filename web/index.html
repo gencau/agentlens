@@ -16,10 +16,13 @@
                 <label for="repo">GitHub repository</label>
                 <input id="repo" name="repo" type="text" placeholder="owner/repo"
                        required autocomplete="off" spellcheck="false"
-                       pattern="[^/\s]+/[^/\s]+" title="Use the form owner/repo">
+                       pattern="[^\/\s]+\/[^\/\s]+" title="Use the form owner/repo"
+                       list="repo-suggestions" aria-describedby="repo-hint">
+                <datalist id="repo-suggestions"></datalist>
             </div>
             <button type="submit" id="analyze-button">Analyze</button>
         </form>
+        <p id="repo-hint" class="hint" aria-live="polite"></p>
 
         <section id="results" aria-live="polite">
             <p class="placeholder">Results will appear here.</p>

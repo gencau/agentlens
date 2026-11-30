@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <tuple>
+#include <vector>
 #include "nlohmann/json.hpp"
 
 struct GitHubMetadata
@@ -23,3 +24,4 @@ struct GitHubRepo
 
 extern GitHubRepo getGitHubRepo(std::string_view repo_string);
 extern std::tuple<std::optional<nlohmann::json>,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view default_branch);
+extern std::tuple<std::vector<std::string>, GitHubMetadata> getReposForOwner(const std::string& owner);
