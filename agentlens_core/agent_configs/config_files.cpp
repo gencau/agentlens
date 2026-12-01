@@ -29,3 +29,12 @@ void ConfigFileCollection::print() const
     }
     std::cout << std::endl;
 }
+
+// Lets nlohmann::json convert a ConfigFile (and std::vector<ConfigFile>) automatically.
+void toJson(nlohmann::json& j, const ConfigFile& f)
+{
+    j = nlohmann::json{
+        {"path", f.getPath().string()},
+        {"type", std::string(toString(f.getType()))}
+    };
+}

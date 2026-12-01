@@ -141,13 +141,22 @@ int main()
                 {
                     json jsonTree = optTree.value();
                     std::vector<std::filesystem::path> files = parseFilesFromJson(jsonTree);
-                    std::vector<std::filesystem::path> agentConfigs;
+                    std::vector<json> agentConfigs;
 
-                    for (auto file : files)
+                    for (const auto& file : files)
                     {
                         // now get list of agent configuration files
                         if (auto type = classifyConfig(file))
-                            agentConfigs.push_back(file);
+                        {
+                            // Convert path to link
+                            std::string link = "https://github.com/" + repo_name + "/blob/" + defaultBranch + "/" + file.string();
+
+                            ConfigFile config(file, *type);
+                            json toJsonFile;
+                            toJson(toJsonFile, config);
+                            toJsonFile["link"] = link;
+                            agentConfigs.emplace_back(toJsonFile);
+                        }
                     }
 
                     // Now build the response
@@ -172,6 +181,7 @@ int main()
             }
             else
             {
+                // something weally wong
                 res.set_content(gitHubRepo.m_metadata.error, "text/html");
                 res.status = gitHubRepo.m_metadata.responseStatus;
             }

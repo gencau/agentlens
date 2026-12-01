@@ -4,11 +4,14 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>AgentLens</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
     <link rel="stylesheet" href="styles/style.css">
 </head>
 <body>
     <main>
-        <h1>AgentLens</h1>
+        <h1>Agent<span class="accent">Lens</span></h1>
         <p class="subtitle">Find the AI agent configuration files in a GitHub repository.</p>
 
         <form id="analyze-form">
@@ -25,7 +28,7 @@
         <p id="repo-hint" class="hint" aria-live="polite"></p>
 
         <section id="results" aria-live="polite">
-            <p class="placeholder">Results will appear here.</p>
+            <p class="message">Results will appear here.</p>
         </section>
     </main>
 

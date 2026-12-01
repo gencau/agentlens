@@ -18,11 +18,14 @@ constexpr std::array<std::string_view, 6> skillConfigFilePaths = {
     ".codex"
 };
 
+// TODO: Handle settings, hooks, commands, MCP, subagents
+
 static bool isSkillsFile(const std::filesystem::path& path)
 {
     std::filesystem::path prev;
     for (const auto& part : path.parent_path()) 
-    {      // iterates components: "/", "Users", ".claude", "skills", ...
+    {      
+        // iterates components: "/", "Users", ".claude", "skills", ...
         if (part == "skills" &&
             std::find(skillConfigFilePaths.begin(), skillConfigFilePaths.end(), prev.string()) != skillConfigFilePaths.end())
             return true;

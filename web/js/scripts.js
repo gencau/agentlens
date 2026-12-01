@@ -143,45 +143,142 @@ form.addEventListener("submit", async (event) => {
 });
 
 function showMessage(message) {
-    results.className = "";
-    results.replaceChildren(element("p", message, "placeholder"));
+    results.replaceChildren(element("p", message, "message"));
 }
 
 function showError(message) {
-    results.className = "error";
-    results.replaceChildren(element("p", message));
+    results.replaceChildren(element("p", message, "message error"));
 }
 
+// Tile order follows ConfigType in agentlens_core/agent_configs/config_types.h.
+// Types not listed here still get a tile, after these.
+const TYPE_ORDER = ["Context", "Command", "Subagent", "Skill", "Settings", "Hook", "Rule", "MCP"];
+
 function showResults(data) {
-    results.className = "";
-
-    const summary = document.createElement("dl");
-    summary.className = "summary";
-    addRow(summary, "Repository", data.repository);
-    addRow(summary, "Branch", data.branch);
-    addRow(summary, "Config files", String(data.count ?? 0));
-    if (data.complete === false) {
-        addRow(summary, "Note", "GitHub truncated the file tree, so some files may be missing.");
-    }
-
-    const children = [summary];
     const files = data.files || [];
-    if (files.length === 0) {
-        children.push(element("p", "No agent configuration files found.", "placeholder"));
-    } else {
-        const list = document.createElement("ul");
-        list.className = "files";
-        for (const file of files) {
-            list.appendChild(element("li", file));
-        }
-        children.push(list);
+    const children = [buildSummary(data, files)];
+
+    if (data.complete === false) {
+        children.push(element("p",
+            "GitHub truncated the file tree for this repository, so some files may be missing.",
+            "notice"));
     }
+
+    if (files.length === 0) {
+        children.push(element("p", "No agent configuration files found.", "message"));
+    } else {
+        const tiles = document.createElement("div");
+        tiles.className = "tiles";
+        for (const [type, typeFiles] of groupByType(files)) {
+            tiles.appendChild(buildTile(type, typeFiles));
+        }
+        children.push(tiles);
+    }
+
     results.replaceChildren(...children);
 }
 
-function addRow(list, label, value) {
-    list.appendChild(element("dt", label));
-    list.appendChild(element("dd", value ?? ""));
+function buildSummary(data, files) {
+    const summary = document.createElement("div");
+    summary.className = "summary";
+
+    const title = document.createElement("h2");
+    title.appendChild(safeLink("https://github.com/" + data.repository, data.repository));
+    summary.appendChild(title);
+
+    const typeCount = new Set(files.map((f) => f.type)).size;
+    const chips = document.createElement("div");
+    chips.className = "chips";
+    chips.append(
+        element("span", "branch: " + (data.branch || "?"), "chip"),
+        element("span", plural(files.length, "file"), "chip accent"),
+        element("span", plural(typeCount, "type"), "chip"));
+    summary.appendChild(chips);
+    return summary;
+}
+
+function buildTile(type, typeFiles) {
+    const tile = document.createElement("article");
+    tile.className = "tile";
+
+    const header = document.createElement("header");
+    header.className = "tile-header";
+    header.append(element("h3", type), element("span", String(typeFiles.length), "count"));
+    tile.appendChild(header);
+
+    const list = document.createElement("ul");
+    for (const file of typeFiles) {
+        const item = document.createElement("li");
+        item.appendChild(pathLink(file));
+        list.appendChild(item);
+    }
+    tile.appendChild(list);
+
+    // Scroll cues: a line under the header once scrolled, a fade while more is below.
+    const updateScrollCues = () => {
+        tile.classList.toggle("scrolled", list.scrollTop > 0);
+        tile.classList.toggle("has-more", list.scrollTop + list.clientHeight < list.scrollHeight - 1);
+    };
+    list.addEventListener("scroll", updateScrollCues, { passive: true });
+    requestAnimationFrame(updateScrollCues);   // after layout, once sizes are known
+    return tile;
+}
+
+// Groups files by type in TYPE_ORDER, with paths sorted alphabetically in each group.
+function groupByType(files) {
+    const groups = new Map();
+    for (const file of files) {
+        const type = file.type || "Other";
+        if (!groups.has(type)) groups.set(type, []);
+        groups.get(type).push(file);
+    }
+    const rank = (type) => {
+        const i = TYPE_ORDER.indexOf(type);
+        return i === -1 ? TYPE_ORDER.length : i;
+    };
+    return [...groups.entries()]
+        .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+        .map(([type, list]) => [type, list.sort((x, y) => x.path.localeCompare(y.path))]);
+}
+
+// Segments longer than this may break inside, so they can never overflow the tile.
+const LONG_SEGMENT = 32;
+
+// Shows the folders muted and the file name bold, linked to the file on GitHub.
+// Each segment ("dir/", "file.md") is kept on one line and a <wbr> after every "/"
+// lets long paths wrap only between segments.
+function pathLink(file) {
+    const path = file.path || "";
+    const parts = path.split("/");
+    const link = safeLink(file.link, null, "path");
+    link.title = path;
+
+    parts.forEach((part, i) => {
+        const isFile = i === parts.length - 1;
+        const text = isFile ? part : part + "/";
+        const classes = (isFile ? "file" : "dir") + (text.length > LONG_SEGMENT ? " seg long" : " seg");
+        link.appendChild(element("span", text, classes));
+        if (!isFile) link.appendChild(document.createElement("wbr"));
+    });
+    return link;
+}
+
+// Only GitHub URLs become links; anything else is shown as plain text.
+function safeLink(url, text, className) {
+    const isGitHub = typeof url === "string" && url.startsWith("https://github.com/");
+    const el = document.createElement(isGitHub ? "a" : "span");
+    if (isGitHub) {
+        el.href = url;
+        el.target = "_blank";
+        el.rel = "noopener noreferrer";
+    }
+    if (text) el.textContent = text;
+    if (className) el.className = className;
+    return el;
+}
+
+function plural(n, word) {
+    return n + " " + word + (n === 1 ? "" : "s");
 }
 
 // textContent (not innerHTML) so repo and file names are never interpreted as HTML.

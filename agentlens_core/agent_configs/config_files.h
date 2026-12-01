@@ -3,6 +3,7 @@
 #include "config_types.h"
 #include <set>
 #include <filesystem>
+#include <nlohmann/json.hpp>
 
 class ConfigFile {
     std::filesystem::path path;
@@ -33,3 +34,4 @@ public:
 };
 
 extern ConfigFileCollection findConfigs(const std::filesystem::path& root);
+extern void toJson(nlohmann::json& j, const ConfigFile& file);

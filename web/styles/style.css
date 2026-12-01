@@ -1,26 +1,38 @@
 :root {
-    --bg: #f6f7f9;
-    --panel: #ffffff;
-    --text: #1d2125;
-    --muted: #5f6b76;
-    --border: #d6dbe0;
-    --accent: #2563eb;
+    --bg: #f4f7f7;
+    --surface: #ffffff;
+    --surface-muted: #eef4f3;
+    --text: #12201f;
+    --muted: #5c6b6a;
+    --border: #d5e0df;
+    --accent: #0d9488;          /* teal */
+    --accent-strong: #0f766e;
+    --accent-soft: #ccfbf1;
     --accent-text: #ffffff;
     --error: #b42318;
     --error-bg: #fef3f2;
+    --radius: 4px;              /* shared by inputs, button and tiles */
+    --tile-height: 340px;       /* fixed; longer lists scroll inside the tile */
+    --shadow: 0 1px 2px rgba(16, 32, 31, 0.06), 0 4px 16px rgba(16, 32, 31, 0.04);
+    --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @media (prefers-color-scheme: dark) {
     :root {
-        --bg: #15181c;
-        --panel: #1e2227;
-        --text: #e6e9ec;
-        --muted: #9aa4ad;
-        --border: #343a41;
-        --accent: #4f8cff;
-        --accent-text: #0b1220;
+        --bg: #0d1414;
+        --surface: #142020;
+        --surface-muted: #1a2928;
+        --text: #e3eeed;
+        --muted: #8fa3a1;
+        --border: #263735;
+        --accent: #2dd4bf;
+        --accent-strong: #5eead4;
+        --accent-soft: #123b37;
+        --accent-text: #042f2c;
         --error: #ff8a80;
         --error-bg: #2b1a1a;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.2);
     }
 }
 
@@ -28,67 +40,101 @@
 
 body {
     margin: 0;
-    padding: 40px 16px;
+    padding: 48px 16px;
     background: var(--bg);
     color: var(--text);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    font: 16px/1.55 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
 }
 
 main {
-    max-width: 720px;
+    max-width: 1120px;
     margin: 0 auto;
 }
 
-h1 { margin: 0 0 4px; font-size: 1.6rem; }
-.subtitle { margin: 0 0 24px; color: var(--muted); }
+/* ---- Header ---------------------------------------------------------------- */
+
+h1 {
+    margin: 0 0 4px;
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+h1 .accent { color: var(--accent); }
+
+.subtitle { margin: 0 0 28px; color: var(--muted); }
+
+/* ---- Form ------------------------------------------------------------------ */
 
 form {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
     align-items: flex-end;
+    max-width: 720px;
 }
 
 .field { flex: 1 1 280px; }
 
 label {
     display: block;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
     font-weight: 600;
-    font-size: 0.9rem;
+    font-size: 0.85rem;
+    letter-spacing: 0.01em;
+}
+
+input,
+button {
+    height: 44px;
+    border-radius: var(--radius);
+    font: inherit;
 }
 
 input {
     width: 100%;
-    padding: 10px 12px;
+    padding: 0 14px;
     border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--panel);
+    background: var(--surface);
     color: var(--text);
-    font: inherit;
+    font-family: var(--font-mono);
+    font-size: 0.95rem;
 }
 
-input:focus, button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
+input::placeholder { color: var(--muted); opacity: 0.7; }
+
+input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 button {
-    padding: 10px 20px;
-    border: none;
-    border-radius: 6px;
+    padding: 0 24px;
+    border: 1px solid var(--accent);
     background: var(--accent);
     color: var(--accent-text);
-    font: inherit;
     font-weight: 600;
     cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
 }
 
-button:disabled { opacity: 0.6; cursor: default; }
+button:hover:not(:disabled) {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
+}
+
+button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+button:disabled { opacity: 0.55; cursor: default; }
 
 /* Status line under the form for repo suggestions; min-height avoids layout jumps. */
 .hint {
-    margin: 6px 0 0;
+    margin: 8px 0 0;
     min-height: 1.4em;
     color: var(--muted);
     font-size: 0.85rem;
@@ -96,38 +142,163 @@ button:disabled { opacity: 0.6; cursor: default; }
 
 .hint.error { color: var(--error); }
 
-#results {
-    margin-top: 24px;
-    padding: 16px 20px;
-    min-height: 80px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--panel);
+/* ---- Results --------------------------------------------------------------- */
+
+#results { margin-top: 28px; }
+
+/* Placeholder, progress and error messages */
+.message {
+    margin: 0;
+    padding: 20px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--muted);
 }
 
-#results .placeholder { color: var(--muted); margin: 0; }
-
-#results.error {
+.message.error {
+    border-style: solid;
     border-color: var(--error);
     background: var(--error-bg);
     color: var(--error);
 }
 
+/* Repository summary above the tiles */
 .summary {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 4px 16px;
-    margin: 0 0 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px 16px;
+    margin-bottom: 16px;
 }
 
-.summary dt { color: var(--muted); }
-.summary dd { margin: 0; overflow-wrap: anywhere; }
-
-.files {
+.summary h2 {
     margin: 0;
-    padding-left: 20px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+}
+
+.summary h2 a { color: inherit; text-decoration: none; }
+.summary h2 a:hover { color: var(--accent); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.chip {
+    padding: 2px 10px;
+    border-radius: var(--radius);
+    background: var(--surface-muted);
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.chip.accent { background: var(--accent-soft); color: var(--accent-strong); }
+
+.notice {
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--surface-muted);
     font-size: 0.9rem;
 }
 
-.files li { overflow-wrap: anywhere; }
+/* Tiles: one per config type */
+.tiles {
+    display: grid;
+    /* auto-fit: with fewer tiles than columns, the tiles stretch to fill the row */
+    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+    gap: 16px;
+}
+
+.tile {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: var(--tile-height);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+
+.tile-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px 10px;
+}
+
+.tile h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.count {
+    min-width: 26px;
+    padding: 1px 8px;
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+/* The header stays put; only the list scrolls. */
+.tile ul {
+    flex: 1;
+    min-height: 0;              /* lets the flex child shrink so overflow can scroll */
+    margin: 0;
+    padding: 0 8px 10px;
+    list-style: none;
+    overflow-y: auto;
+    overscroll-behavior: contain; /* reaching the end doesn't scroll the page */
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+}
+
+/* A thin line under the header once the list is scrolled (set from scripts.js). */
+.tile.scrolled .tile-header { box-shadow: 0 1px 0 var(--border); }
+
+/* Fade the bottom edge while more items are below (macOS hides scrollbars until you scroll). */
+.tile.has-more ul {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+            mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+}
+
+.tile li a,
+.tile li span.path {
+    display: block;
+    padding: 6px 8px;
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    text-decoration: none;
+}
+
+/* Paths wrap only at the <wbr> after each "/", never inside a segment... */
+.tile .seg { white-space: nowrap; }
+
+/* ...except a segment too long for the tile, which may break anywhere. */
+.tile .seg.long {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.tile li a:hover,
+.tile li a:focus-visible {
+    outline: none;
+    background: var(--surface-muted);
+}
+
+.tile li a:hover .file,
+.tile li a:focus-visible .file { color: var(--accent); }
+
+.tile .dir { color: var(--muted); }
+.tile .file { font-weight: 600; }
