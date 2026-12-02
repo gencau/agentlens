@@ -122,24 +122,26 @@ int main()
                 return;
             }
 
-            GitHubRepo gitHubRepo = getGitHubRepo(repo_name);
-            if (gitHubRepo.m_metadata.responseStatus == 200)
+            GitHubRepo gitHubRepo;
+            GitHubResponse resp = getGitHubRepo(repo_name, gitHubRepo);
+            if (resp.responseStatus == 200)
             {
                 // Get main branch
                 GitHubMetadata metadata = gitHubRepo.m_metadata;
                 std::string defaultBranch = metadata.defaultBranch;
+                getCommitSHA(gitHubRepo.m_repoName, defaultBranch, metadata);
 
                 // now get the json tree
-                tuple<optional<json>, GitHubMetadata> tree =
-                    getGitHubTree(gitHubRepo.m_repoName, defaultBranch);
+                tuple<GitHubResponse, GitHubMetadata> tree =
+                    getGitHubTree(gitHubRepo.m_repoName, metadata.commitSha);
                 GitHubMetadata treeMetadata;
-                optional<json> optTree;
+                GitHubResponse response;
 
-                tie(optTree, treeMetadata) = tree;
+                tie(response, treeMetadata) = tree;
 
-                if (optTree.has_value())
+                if (response.responseStatus == 200)
                 {
-                    json jsonTree = optTree.value();
+                    json jsonTree = response.body;
                     std::vector<std::filesystem::path> files = parseFilesFromJson(jsonTree);
                     std::vector<json> agentConfigs;
 
@@ -148,42 +150,45 @@ int main()
                         // now get list of agent configuration files
                         if (auto type = classifyConfig(file))
                         {
-                            // Convert path to link
-                            std::string link = "https://github.com/" + repo_name + "/blob/" + defaultBranch + "/" + file.string();
+                            std::string link("");
+                            if (treeMetadata.commitSha.empty())
+                                link = "https://github.com/" + repo_name + "/blob/" + defaultBranch + "/" + file.string();
+                            else
+                                // Convert path to link, use perma-link (commit sha) for this revision
+                                link = "https://github.com/" + repo_name + "/blob/" + treeMetadata.commitSha + "/" + file.string();
 
                             ConfigFile config(file, *type);
-                            json toJsonFile;
-                            toJson(toJsonFile, config);
+                            json toJsonFile =  config;
                             toJsonFile["link"] = link;
                             agentConfigs.emplace_back(toJsonFile);
                         }
                     }
 
                     // Now build the response
-                    json response;
-                    response["repository"] = repo_name;
-                    response["branch"] = defaultBranch;
-                    response["complete"] = treeMetadata.complete;
-                    response["count"] = agentConfigs.size();
-                    response["files"] = agentConfigs;
+                    json reply;
+                    reply["repository"] = repo_name;
+                    reply["branch"] = defaultBranch;
+                    reply["complete"] = response.complete;
+                    reply["count"] = agentConfigs.size();
+                    reply["files"] = agentConfigs;
 
-                    res.set_content(json(response).dump(), "application/json");
+                    res.set_content(json(reply).dump(), "application/json");
                     res.status = 200;
                 }
                 else
                 {
                     // something wong
                     res.set_content("Could not get tree for repository " + repo_name + ": " +
-                                        treeMetadata.error,
+                                        response.error,
                                     "text/html");
-                    res.status = treeMetadata.responseStatus;
+                    res.status = response.responseStatus;
                 }
             }
             else
             {
                 // something weally wong
-                res.set_content(gitHubRepo.m_metadata.error, "text/html");
-                res.status = gitHubRepo.m_metadata.responseStatus;
+                res.set_content(resp.error, "text/html");
+                res.status = resp.responseStatus;
             }
         });
 

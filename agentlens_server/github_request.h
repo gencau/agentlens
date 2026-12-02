@@ -5,23 +5,30 @@
 #include <vector>
 #include "nlohmann/json.hpp"
 
-struct GitHubMetadata
+struct GitHubResponse
 {
-    std::string defaultBranch;
     bool complete;
     int responseStatus;
     std::string error;
     nlohmann::json body;
 };
 
+struct GitHubMetadata
+{
+    std::string defaultBranch;
+    std::string commitSha;
+};
+
 struct GitHubRepo
 {
+    GitHubRepo() {}
     GitHubRepo(const std::string& repoName, const GitHubMetadata& metadata):
         m_repoName(repoName), m_metadata(metadata) {}
     std::string m_repoName;
     GitHubMetadata m_metadata;
 };
 
-extern GitHubRepo getGitHubRepo(std::string_view repo_string);
-extern std::tuple<std::optional<nlohmann::json>,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view default_branch);
-extern std::tuple<std::vector<std::string>, GitHubMetadata> getReposForOwner(const std::string& owner);
+extern GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo);
+extern std::tuple<GitHubResponse,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view default_branch);
+extern std::tuple<std::vector<std::string>, GitHubResponse> getReposForOwner(const std::string& owner);
+extern void getCommitSHA(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata);

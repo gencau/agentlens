@@ -16,7 +16,7 @@ static constexpr int REPOS_PER_PAGE = 100;
 // Max owner characters
 static constexpr int MAX_OWNER_CHARS = 39;
 
-static bool isResponseValid(const Result& res, GitHubMetadata& metadata)
+static bool isResponseValid(const Result& res, GitHubResponse& metadata)
 {
     if (!res)
     {
@@ -80,10 +80,10 @@ static bool isValidOwnerName(const std::string& owner)
     return true;
 }
 
-tuple<vector<std::string>, GitHubMetadata> getReposForOwner(const std::string& owner)
+tuple<vector<std::string>, GitHubResponse> getReposForOwner(const std::string& owner)
 {
     vector<std::string> repos;
-    GitHubMetadata metadata;
+    GitHubResponse metadata;
     metadata.complete = true;
 
     if (!isValidOwnerName(owner))
@@ -141,41 +141,59 @@ tuple<vector<std::string>, GitHubMetadata> getReposForOwner(const std::string& o
     return tuple(repos, metadata);
 }
 
-GitHubRepo getGitHubRepo(std::string_view repo_string)
+GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo)
 {
     Client client(GITHUB_API_PREFIX);
     initGitHubClient(client);
 
     auto res = client.Get("/repos/" + std::string(repo_string));
+    GitHubResponse response;
+
+    bool valid = isResponseValid(res, response);
     GitHubMetadata metadata;
-
-    bool valid = isResponseValid(res, metadata);
     if (valid)
-        metadata.defaultBranch = metadata.body["default_branch"];
+        metadata.defaultBranch = response.body["default_branch"];
 
-    GitHubRepo repo(std::string(repo_string), metadata);
-    return repo;
+    repo.m_repoName = std::string(repo_string);
+    repo.m_metadata = metadata;
+    return response;
 }
 
-tuple<optional<json>,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view default_branch)
+void getCommitSHA(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata)
+{
+    Client client(GITHUB_API_PREFIX);
+    initGitHubClient(client);
+
+    auto res = client.Get("/repos/" + std::string(repo_string) + "/branches/" + std::string(defaultBranch));
+
+    GitHubResponse response;
+    bool valid = isResponseValid(res, response);
+    if (valid)
+        metadata.commitSha = response.body["commit"]["sha"];
+    else
+        metadata.commitSha = "";
+}
+
+tuple<GitHubResponse,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view commitSha)
 {
     // Create httplib https client
     Client client(GITHUB_API_PREFIX);
     initGitHubClient(client);
 
-    auto res = client.Get("/repos/" + std::string(repo_string) + "/git/trees/" + std::string(default_branch) + "?recursive=1");
+    auto res = client.Get("/repos/" + std::string(repo_string) + "/git/trees/" + std::string(commitSha) + "?recursive=1");
 
+    GitHubResponse response;
     GitHubMetadata metadata;
-    bool valid = isResponseValid(res, metadata);
+    bool valid = isResponseValid(res, response);
     if (valid)
     {
-        if (!metadata.body.is_discarded())
+        if (!response.body.is_discarded())
         {
-            metadata.complete = metadata.body["truncated"] == false;
-            return tuple(metadata.body, metadata);
+            response.complete = response.body["truncated"] == false;
+            metadata.commitSha = commitSha;
         }
         else
-            metadata.error = "Invalid JSON!";
+            response.error = "Invalid JSON!";
     }
-    return tuple(nullopt, metadata);
+    return tuple(response, metadata);
 }

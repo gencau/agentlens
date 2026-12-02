@@ -34,4 +34,4 @@ public:
 };
 
 extern ConfigFileCollection findConfigs(const std::filesystem::path& root);
-extern void toJson(nlohmann::json& j, const ConfigFile& file);
+extern void to_json(nlohmann::json& j, const ConfigFile& file);
