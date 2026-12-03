@@ -14,7 +14,7 @@ ConfigFileCollection findConfigs(const std::filesystem::path& root)
         {
             if (auto type = classifyConfig(entry.path())) 
             {
-                configs.addConfig({entry.path(), type.value()});
+                configs.addConfig({entry.path(), type.value(), entry.file_size()});
             }
         }
     }
@@ -35,6 +35,7 @@ void to_json(nlohmann::json& j, const ConfigFile& f)
 {
     j = nlohmann::json{
         {"path", f.getPath().string()},
-        {"type", std::string(toString(f.getType()))}
+        {"type", std::string(toString(f.getType()))},
+        {"size", f.getSize()}
     };
 }

@@ -142,22 +142,22 @@ int main()
                 if (response.responseStatus == 200)
                 {
                     json jsonTree = response.body;
-                    std::vector<std::filesystem::path> files = parseFilesFromJson(jsonTree);
+                    std::vector<GitHubTreeFile> files = parseFilesFromJson(jsonTree);
                     std::vector<json> agentConfigs;
 
                     for (const auto& file : files)
                     {
                         // now get list of agent configuration files
-                        if (auto type = classifyConfig(file))
+                        if (auto type = classifyConfig(file.path))
                         {
                             std::string link("");
                             if (treeMetadata.commitSha.empty())
-                                link = "https://github.com/" + repo_name + "/blob/" + defaultBranch + "/" + file.string();
+                                link = "https://github.com/" + repo_name + "/blob/" + defaultBranch + "/" + file.path.string();
                             else
                                 // Convert path to link, use perma-link (commit sha) for this revision
-                                link = "https://github.com/" + repo_name + "/blob/" + treeMetadata.commitSha + "/" + file.string();
+                                link = "https://github.com/" + repo_name + "/blob/" + treeMetadata.commitSha + "/" + file.path.string();
 
-                            ConfigFile config(file, *type);
+                            ConfigFile config(file.path, *type, file.size);
                             json toJsonFile =  config;
                             toJsonFile["link"] = link;
                             agentConfigs.emplace_back(toJsonFile);

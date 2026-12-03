@@ -3,16 +3,19 @@
 #include "config_types.h"
 #include <set>
 #include <filesystem>
+#include <optional>
 #include <nlohmann/json.hpp>
 
 class ConfigFile {
     std::filesystem::path path;
     ConfigType type;
+    uintmax_t fileSize;
 public:
-    ConfigFile(const std::filesystem::path& p, ConfigType t) : path(p), type(t) {}
+    ConfigFile(const std::filesystem::path& p, ConfigType t, uintmax_t size) : path(p), type(t), fileSize(size) {}
     const std::filesystem::path& getPath() const { return path; }
     ConfigType getType() const { return type; }
     std::string getFilename() const { return path.filename().string(); }
+    uintmax_t getSize() const { return fileSize; }
 };
 
 struct ConfigFileComparator

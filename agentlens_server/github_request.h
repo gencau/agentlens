@@ -7,16 +7,16 @@
 
 struct GitHubResponse
 {
-    bool complete;
-    int responseStatus;
-    std::string error;
+    bool complete = false;
+    int responseStatus = 200;
+    std::string error = "";
     nlohmann::json body;
 };
 
 struct GitHubMetadata
 {
-    std::string defaultBranch;
-    std::string commitSha;
+    std::string defaultBranch = "";
+    std::string commitSha = "";
 };
 
 struct GitHubRepo
@@ -24,7 +24,7 @@ struct GitHubRepo
     GitHubRepo() {}
     GitHubRepo(const std::string& repoName, const GitHubMetadata& metadata):
         m_repoName(repoName), m_metadata(metadata) {}
-    std::string m_repoName;
+    std::string m_repoName = "";
     GitHubMetadata m_metadata;
 };
 

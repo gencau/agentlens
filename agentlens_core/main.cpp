@@ -29,7 +29,7 @@ int main(int argc, char* argv[]) {
     
 
     json jsonFile;
-    std::vector<std::filesystem::path> paths;
+    std::vector<GitHubTreeFile> paths;
     
     try
     {
@@ -45,9 +45,9 @@ int main(int argc, char* argv[]) {
     ConfigFileCollection jsonConfigs;
     for (auto path : paths)
     {
-        if (auto type = classifyConfig(path)) 
+        if (auto type = classifyConfig(path.path)) 
         {
-            jsonConfigs.addConfig({path, type.value()});
+            jsonConfigs.addConfig({path.path, type.value(), path.size});
         }
     }
     std::cout << "JSON configurations: " << '\n';
