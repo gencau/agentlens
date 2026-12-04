@@ -21,12 +21,23 @@ std::vector<GitHubTreeFile> parseFilesFromJson(const json& jsonFile)
     {
         if (element.at("type") == "blob")
         {
-            std::optional<int> size = element.at("size").get<int>();
-            if (*size == 0)
-                size = std::nullopt;
+            std::optional<std::uintmax_t> size = std::nullopt;
+            std::string path;
+            GitHubTreeFile file;
+            try
+            {
+                size = element.at("size").get<int>();
+                path = element.at("path").get<std::string>();
 
-            GitHubTreeFile file = {element.at("path").get<std::string>(), size};
-            paths.push_back(file);
+                file = {path, size};
+                paths.push_back(file);
+            }
+            catch(const std::exception& e)
+            {
+                // skip this one
+                std::cerr << "Got invalid file in tree, skipping" << "\n";
+                continue;
+            } 
         }
     } 
     return paths;

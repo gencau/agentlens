@@ -157,10 +157,18 @@ int main()
                                 // Convert path to link, use perma-link (commit sha) for this revision
                                 link = "https://github.com/" + repo_name + "/blob/" + treeMetadata.commitSha + "/" + file.path.string();
 
-                            ConfigFile config(file.path, *type, file.optSize.has_value() ? file.optSize.value() : 0);
-                            json toJsonFile =  config;
-                            toJsonFile["link"] = link;
-                            agentConfigs.emplace_back(toJsonFile);
+                            if (file.optSize.has_value())
+                            {
+                                ConfigFile config(file.path, *type, file.optSize.value());
+                                json toJsonFile =  config;
+                                toJsonFile["link"] = link;
+                                agentConfigs.emplace_back(toJsonFile);
+                            }
+                            else
+                            {
+                                // do not add invalid files
+                                std::cerr << "Got invalid file: " << file.path.string() << " not added!" << "\n";
+                            }
                         }
                     }
 
