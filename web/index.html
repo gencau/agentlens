@@ -10,6 +10,19 @@
     <link rel="stylesheet" href="styles/style.css">
 </head>
 <body>
+    <!-- Icons, referenced from scripts.js with <use href="#icon-..."> -->
+    <svg class="sprite" aria-hidden="true">
+        <symbol id="icon-analytics" viewBox="0 0 24 24">
+            <path d="M6 2.5l.9 1.6 1.6.9-1.6.9L6 7.5l-.9-1.6L3.5 5l1.6-.9z" fill="currentColor"/>
+            <rect x="3.5" y="13" width="4" height="7.5" rx="2" fill="currentColor" opacity=".45"/>
+            <rect x="10" y="9" width="4" height="11.5" rx="2" fill="currentColor" opacity=".7"/>
+            <rect x="16.5" y="4" width="4" height="16.5" rx="2" fill="currentColor"/>
+        </symbol>
+        <symbol id="icon-close" viewBox="0 0 24 24">
+            <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </symbol>
+    </svg>
+
     <main>
         <h1>Agent<span class="accent">Lens</span></h1>
         <p class="subtitle">Find the AI agent configuration files in a GitHub repository.</p>

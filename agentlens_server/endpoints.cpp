@@ -1,6 +1,7 @@
 #include "endpoints.h"
 
 #include "../agentlens_core/agent_configs/config_files.h"
+#include "../agentlens_core/analytics/structure.h"
 #include "../agentlens_core/json/parser.h"
 #include "github/request.h"
 #include "logging/logging.h"
@@ -70,6 +71,7 @@ ApiResponse handleAnalyze(const std::string &repoName)
     const std::string ref = treeMetadata.commitSha.empty() ? defaultBranch : treeMetadata.commitSha;
 
     std::vector<json> agentConfigs;
+    ConfigFileCollection collection;
     for (const auto &file : parseFilesFromJson(treeResponse.body))
     {
         auto type = classifyConfig(file.path);
@@ -82,10 +84,16 @@ ApiResponse handleAnalyze(const std::string &repoName)
             continue;
         }
 
-        json entry = ConfigFile(file.path, *type, *file.optSize);
+        ConfigFile cfgFile(file.path, *type, *file.optSize);
+        json entry = cfgFile;
         entry["link"] = fileLink(repoName, ref, file.path);
         agentConfigs.push_back(std::move(entry));
+        collection.addConfig(cfgFile);
     }
+    /// Build analytics
+    Structural str(collection);
+    json sizeStats;
+    to_json(sizeStats, str.getSizeStats());
 
     json reply;
     reply["repository"] = repoName;
@@ -93,5 +101,8 @@ ApiResponse handleAnalyze(const std::string &repoName)
     reply["complete"] = treeResponse.complete;
     reply["count"] = agentConfigs.size();
     reply["files"] = agentConfigs;
+
+    // Add size analytics
+    reply["analytics"]["size"] = sizeStats;
     return jsonResponse(200, reply);
 }

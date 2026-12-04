@@ -195,6 +195,176 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 .chip.accent { background: var(--accent-soft); color: var(--accent-strong); }
 
+/* ---- Icons ------------------------------------------------------------------ */
+
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+.icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+
+/* ---- Analytics -------------------------------------------------------------- */
+
+/* "Analytics" toggle at the right end of the summary row. The extra :not(:disabled)
+   outranks the global button:hover rule. */
+.link-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: auto;
+    margin-left: auto;
+    padding: 5px 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--accent-strong);
+    font-size: 0.9rem;
+}
+
+.link-button:hover:not(:disabled),
+.link-button[aria-expanded="true"] {
+    border-color: transparent;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+}
+
+.analytics {
+    margin-bottom: 16px;
+    padding: 14px 16px 16px;
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+
+.analytics-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.analytics-header h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.analytics-header h3 .icon { color: var(--accent); }
+
+.icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+}
+
+.icon-button:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--surface-muted);
+    color: var(--text);
+}
+
+.analytics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: 12px;
+}
+
+.analytics-section {
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.analytics-section h4 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.analytics-section.placeholder {
+    border-style: dashed;
+    background: var(--surface-muted);
+}
+
+.soon {
+    padding: 1px 8px;
+    border-radius: var(--radius);
+    background: var(--surface);
+    font-size: 0.7rem;
+    letter-spacing: 0.02em;
+    text-transform: none;
+}
+
+.analytics-note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.stats-table caption {
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-align: left;
+}
+
+.stats-table th,
+.stats-table td {
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+}
+
+.stats-table thead th {
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.stats-table tbody th { font-weight: 500; }
+
+.stats-table .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+}
+
+/* Exact byte count on hover */
+.stats-table td[title] { cursor: help; }
+
+.stats-table tfoot th,
+.stats-table tfoot td {
+    border-bottom: none;
+    border-top: 2px solid var(--border);
+    font-weight: 600;
+}
+
 .notice {
     margin: 0 0 16px;
     padding: 10px 14px;

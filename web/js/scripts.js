@@ -165,6 +165,8 @@ function showResults(data) {
             "notice"));
     }
 
+    children.push(buildAnalytics(data, files));
+
     if (files.length === 0) {
         children.push(element("p", "No agent configuration files found.", "message"));
     } else {
@@ -195,7 +197,161 @@ function buildSummary(data, files) {
         element("span", plural(files.length, "file"), "chip accent"),
         element("span", plural(typeCount, "type"), "chip"));
     summary.appendChild(chips);
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.id = "analytics-toggle";
+    toggle.className = "link-button";
+    toggle.setAttribute("aria-controls", "analytics-card");
+    toggle.setAttribute("aria-expanded", String(analyticsOpen));
+    toggle.append(icon("icon-analytics"), "Analytics");
+    toggle.addEventListener("click", () => setAnalyticsOpen(!analyticsOpen));
+    summary.appendChild(toggle);
     return summary;
+}
+
+// ---- Analytics card -----------------------------------------------------------
+// Expects data.analytics.size = { total_size, min_size, max_size, mean_size, median_size }
+// (bytes), as written by to_json(SizeStats) in agentlens_core/analytics/structure.cpp.
+
+let analyticsOpen = false;   // once opened, stays open for the next analyses
+
+function setAnalyticsOpen(open) {
+    analyticsOpen = open;
+    const card = document.getElementById("analytics-card");
+    const toggle = document.getElementById("analytics-toggle");
+    if (card) card.hidden = !open;
+    if (toggle) toggle.setAttribute("aria-expanded", String(open));
+}
+
+function buildAnalytics(data, files) {
+    const card = document.createElement("section");
+    card.id = "analytics-card";
+    card.className = "analytics";
+    card.hidden = !analyticsOpen;
+    card.setAttribute("aria-labelledby", "analytics-title");
+
+    const header = document.createElement("header");
+    header.className = "analytics-header";
+    const title = document.createElement("h3");
+    title.id = "analytics-title";
+    title.append(icon("icon-analytics"), "Analytics");
+
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "icon-button";
+    close.setAttribute("aria-label", "Close analytics");
+    close.appendChild(icon("icon-close"));
+    close.addEventListener("click", () => {
+        setAnalyticsOpen(false);
+        document.getElementById("analytics-toggle")?.focus();
+    });
+    header.append(title, close);
+
+    const grid = document.createElement("div");
+    grid.className = "analytics-grid";
+    grid.append(
+        buildSizeSection(data.analytics && data.analytics.size, files.length),
+        buildPlaceholderSection("By type",
+            "How the files split across config types, and which type is most common."),
+        buildPlaceholderSection("By location",
+            "How many files sit at the top level versus in folders, and how deep they go."));
+
+    card.append(header, grid);
+    return card;
+}
+
+const SIZE_ROWS = [
+    ["Smallest", "min_size"],
+    ["Median", "median_size"],
+    ["Mean", "mean_size"],
+    ["Largest", "max_size"],
+];
+
+function buildSizeSection(size, fileCount) {
+    const section = analyticsSection("Size");
+
+    if (!size) {
+        section.appendChild(element("p", "The server did not send size analytics.", "analytics-note"));
+        return section;
+    }
+    if (fileCount === 0) {
+        section.appendChild(element("p", "No agent configuration files to measure.", "analytics-note"));
+        return section;
+    }
+
+    const table = document.createElement("table");
+    table.className = "stats-table";
+    table.appendChild(element("caption", "Across " + plural(fileCount, "file")));
+
+    const head = table.createTHead().insertRow();
+    for (const [text, className] of [["Metric", ""], ["Size", "num"]]) {
+        const th = element("th", text, className);
+        th.scope = "col";
+        head.appendChild(th);
+    }
+
+    const body = table.createTBody();
+    for (const [label, key] of SIZE_ROWS) {
+        body.appendChild(sizeRow(label, size[key]));
+    }
+    table.createTFoot().appendChild(sizeRow("Total", size.total_size));
+
+    section.appendChild(table);
+    return section;
+}
+
+function sizeRow(label, bytes) {
+    const row = document.createElement("tr");
+    const th = element("th", label);
+    th.scope = "row";
+    const valid = Number.isFinite(bytes) && bytes >= 0;
+    const value = element("td", valid ? formatBytes(bytes) : "—", "num");
+    if (valid) value.title = BYTE_COUNT.format(bytes) + (bytes === 1 ? " byte" : " bytes");
+    row.append(th, value);
+    return row;
+}
+
+function buildPlaceholderSection(title, description) {
+    const section = analyticsSection(title, "placeholder");
+    section.querySelector("h4").appendChild(element("span", "Coming soon", "soon"));
+    section.appendChild(element("p", description, "analytics-note"));
+    return section;
+}
+
+function analyticsSection(title, extraClass) {
+    const section = document.createElement("section");
+    section.className = "analytics-section" + (extraClass ? " " + extraClass : "");
+    section.appendChild(element("h4", title));
+    return section;
+}
+
+const BYTE_COUNT = new Intl.NumberFormat();
+
+// Steps of 1024: under 1024 bytes in whole bytes, then KB, MB, ... with one decimal.
+function formatBytes(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    const units = ["KB", "MB", "GB", "TB"];
+    let value = bytes / 1024;
+    let unit = 0;
+    // Check the value as it will be displayed, so e.g. 1,048,575 bytes is "1.0 MB", not "1024.0 KB".
+    while (Number(value.toFixed(1)) >= 1024 && unit < units.length - 1) {
+        value /= 1024;
+        unit++;
+    }
+    return value.toFixed(1) + " " + units[unit];
+}
+
+// An icon from the sprite at the top of index.html. Decorative: the text next to it says what it is.
+function icon(id) {
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("class", "icon");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(SVG_NS, "use");
+    use.setAttribute("href", "#" + id);
+    svg.appendChild(use);
+    return svg;
 }
 
 function buildTile(type, typeFiles) {
