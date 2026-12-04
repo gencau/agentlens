@@ -21,7 +21,11 @@ std::vector<GitHubTreeFile> parseFilesFromJson(const json& jsonFile)
     {
         if (element.at("type") == "blob")
         {
-            GitHubTreeFile file = {element.at("path").get<std::string>(), element.value("size", std::uintmax_t{0})};
+            std::optional<int> size = element.at("size").get<int>();
+            if (*size == 0)
+                size = std::nullopt;
+
+            GitHubTreeFile file = {element.at("path").get<std::string>(), size};
             paths.push_back(file);
         }
     } 

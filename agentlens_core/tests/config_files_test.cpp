@@ -44,6 +44,13 @@ protected:
         std::filesystem::create_directories(full.parent_path());
         std::ofstream(full).put('a'); // Create a simple file
     }
+
+    void createAgentFile(const std::filesystem::path& relative)
+    {
+        auto full = tempDir / relative;
+        std::filesystem::create_directories(full.parent_path());
+        std::ofstream(full) << "# Agent instructions\nUse 4 spaces.\nBe nice to people.\nDo not take over the world.";
+    }
     void TearDown() override {
         if (tempDir.empty()) return; // Nothing to clean up
         
@@ -69,6 +76,23 @@ TEST_F(TempDirectoryFixture, TestTraversal) {
     ConfigFileCollection configs = findConfigs(tempDir);
     ConfigType type = ConfigType::Context; // default value, change this
 
+    createAgentFile("z/CLAUDE.md");
+    std::filesystem::path fileOnDisk(tempDir / "z/CLAUDE.md");
+    std::error_code ec;
+    std::uintmax_t size = std::filesystem::file_size(fileOnDisk, ec);
+    ConfigFile f(fileOnDisk, ConfigType::Context, size);
+
+    EXPECT_EQ(f.getSize(), size);
+
+    // Error, no file there
+    std::filesystem::remove(fileOnDisk);
+    size = std::filesystem::file_size(fileOnDisk, ec);
+    ASSERT_NE(ec.value(), 0);
+
+    auto it = configs.getConfigs().find(ConfigFile(tempDir / "AGENTS.md", type, 0));
+    ASSERT_NE(it, configs.getConfigs().end());
+    EXPECT_EQ(it->getSize(), 1u);
+
     // Check that only the agent config files are found
     EXPECT_EQ(configs.getConfigs().size(), 7);
     EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "AGENTS.md", type, 0)) > 0);
@@ -80,6 +104,12 @@ TEST_F(TempDirectoryFixture, TestTraversal) {
     EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/CLAUDE.md", type, 0)) > 0);
     EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/GEMINI.md", type, 0)) > 0);
     EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/c/AGENTS.md", type, 0)) > 0);
+
+    // Every file found on disk should carry its real size.
+    for (const auto& config : configs.getConfigs())
+    {
+        EXPECT_GT(config.getSize(), 0u) << config.getPath();
+    }
 
 }
 

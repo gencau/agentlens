@@ -47,7 +47,7 @@ int main(int argc, char* argv[]) {
     {
         if (auto type = classifyConfig(path.path)) 
         {
-            jsonConfigs.addConfig({path.path, type.value(), path.size});
+            jsonConfigs.addConfig({path.path, type.value(), path.optSize.has_value() ? path.optSize.value() : 0});
         }
     }
     std::cout << "JSON configurations: " << '\n';

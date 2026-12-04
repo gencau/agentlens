@@ -157,7 +157,7 @@ int main()
                                 // Convert path to link, use perma-link (commit sha) for this revision
                                 link = "https://github.com/" + repo_name + "/blob/" + treeMetadata.commitSha + "/" + file.path.string();
 
-                            ConfigFile config(file.path, *type, file.size);
+                            ConfigFile config(file.path, *type, file.optSize.has_value() ? file.optSize.value() : 0);
                             json toJsonFile =  config;
                             toJsonFile["link"] = link;
                             agentConfigs.emplace_back(toJsonFile);

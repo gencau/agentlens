@@ -4,6 +4,7 @@
 #include <set>
 #include <filesystem>
 #include <optional>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 
 class ConfigFile {
@@ -11,11 +12,11 @@ class ConfigFile {
     ConfigType type;
     uintmax_t fileSize;
 public:
-    ConfigFile(const std::filesystem::path& p, ConfigType t, uintmax_t size) : path(p), type(t), fileSize(size) {}
+    ConfigFile(const std::filesystem::path& p, ConfigType t, std::uintmax_t size) : path(p), type(t), fileSize(size) {}
     const std::filesystem::path& getPath() const { return path; }
     ConfigType getType() const { return type; }
     std::string getFilename() const { return path.filename().string(); }
-    uintmax_t getSize() const { return fileSize; }
+    std::uintmax_t getSize() const { return fileSize; }
 };
 
 struct ConfigFileComparator
