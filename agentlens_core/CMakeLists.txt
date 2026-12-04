@@ -9,7 +9,8 @@ add_library(agentlens_core
     agent_configs/config_files.cpp
     traversal/read_files.cpp
     agent_configs/config_types.cpp
-    json/parser.cpp)
+    json/parser.cpp
+    analytics/structure.cpp)
 target_include_directories(agentlens_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(agentlens_core PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -27,7 +28,9 @@ FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download
 FetchContent_MakeAvailable(json)
 
 enable_testing()
-add_executable(agentlens_tests tests/config_files_test.cpp)
+add_executable(agentlens_tests
+    tests/config_files_test.cpp
+    tests/structure_test.cpp)
 target_link_libraries(agentlens_tests PRIVATE agentlens_core GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(agentlens_tests)
