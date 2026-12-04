@@ -124,7 +124,8 @@ form.addEventListener("submit", async (event) => {
         const response = await fetch("/api/analyze?repo=" + encodeURIComponent(repo));
         const text = await response.text();
 
-        // Success and 400 errors are JSON; GitHub errors are plain text.
+        // The API answers in JSON ({"error": ...} on failure); fall back to the raw
+        // text in case something in between (a proxy, a crash) returns something else.
         let data = null;
         try { data = JSON.parse(text); } catch { /* not JSON */ }
 

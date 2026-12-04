@@ -8,7 +8,8 @@ set(HTTPLIB_REQUIRE_OPENSSL ON CACHE BOOL "" FORCE)
 
 add_executable(agentlens_server 
                 main.cpp
-                github_request.cpp
+                endpoints.cpp
+                github/request.cpp
                 logging/logging.cpp)
 target_compile_options(agentlens_server PRIVATE -Wall -Wextra -Wpedantic)
 

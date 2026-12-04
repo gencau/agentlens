@@ -1,0 +1,97 @@
+#include "endpoints.h"
+
+#include "../agentlens_core/agent_configs/config_files.h"
+#include "../agentlens_core/json/parser.h"
+#include "github/request.h"
+#include "logging/logging.h"
+
+#include <filesystem>
+#include <nlohmann/json.hpp>
+#include <vector>
+
+using nlohmann::json;
+
+namespace
+{
+    ApiResponse jsonResponse(int status, const json &body)
+    {
+        return {status, body.dump(), "application/json"};
+    }
+
+    std::string fileLink(const std::string &repoName, const std::string &ref,
+                         const std::filesystem::path &path)
+    {
+        return "https://github.com/" + repoName + "/blob/" + ref + "/" + path.string();
+    }
+} // namespace
+
+// Use JSON for errors: messages can contain the repo name the
+// user typed, which must not be rendered as markup by a browser.
+ApiResponse errorResponse(int status, const std::string &message)
+{
+    return jsonResponse(status, json{{"error", message}});
+}
+
+ApiResponse handleHealth()
+{
+    return jsonResponse(200, json{{"status", 200}});
+}
+
+ApiResponse handleRepos(const std::string &owner)
+{
+    auto [repos, metadata] = getReposForOwner(owner);
+    if (metadata.responseStatus != 200)
+        return errorResponse(metadata.responseStatus, metadata.error);
+
+    json reply;
+    reply["owner"] = owner;
+    reply["complete"] = metadata.complete;
+    reply["repos"] = repos;
+    return jsonResponse(200, reply);
+}
+
+ApiResponse handleAnalyze(const std::string &repoName)
+{
+    GitHubRepo gitHubRepo;
+    GitHubResponse repoResponse = getGitHubRepo(repoName, gitHubRepo);
+    if (repoResponse.responseStatus != 200)
+        return errorResponse(repoResponse.responseStatus, repoResponse.error);
+
+    GitHubMetadata metadata = gitHubRepo.m_metadata;
+    const std::string defaultBranch = metadata.defaultBranch;
+    getCommitSHA(gitHubRepo.m_repoName, defaultBranch, metadata);
+
+    auto [treeResponse, treeMetadata] = getGitHubTree(gitHubRepo.m_repoName, metadata.commitSha);
+    if (treeResponse.responseStatus != 200)
+        return errorResponse(treeResponse.responseStatus, "Could not get tree for repository " +
+                                                          repoName + ": " + treeResponse.error);
+
+    // Permalinks to this exact commit when we have its SHA, otherwise to the branch.
+    const std::string ref = treeMetadata.commitSha.empty() ? defaultBranch : treeMetadata.commitSha;
+
+    std::vector<json> agentConfigs;
+    for (const auto &file : parseFilesFromJson(treeResponse.body))
+    {
+        auto type = classifyConfig(file.path);
+        if (!type)
+            continue;
+
+        if (!file.optSize)
+        {
+            logLine("skipping " + file.path.string() + " in " + repoName + ": no size in tree");
+            continue;
+        }
+
+        json entry = ConfigFile(file.path, *type, *file.optSize);
+        entry["link"] = fileLink(repoName, ref, file.path);
+        agentConfigs.push_back(std::move(entry));
+    }
+
+    json reply;
+    reply["repository"] = repoName;
+    reply["branch"] = defaultBranch;
+    reply["complete"] = treeResponse.complete;
+    reply["count"] = agentConfigs.size();
+    reply["files"] = agentConfigs;
+    return jsonResponse(200, reply);
+}
