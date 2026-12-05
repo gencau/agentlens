@@ -119,29 +119,37 @@ form.addEventListener("submit", async (event) => {
 
     button.disabled = true;
     showMessage("Analyzing " + repo + "…");
-
     try {
-        const response = await fetch("/api/analyze?repo=" + encodeURIComponent(repo));
-        const text = await response.text();
-
-        // The API answers in JSON ({"error": ...} on failure); fall back to the raw
-        // text in case something in between (a proxy, a crash) returns something else.
-        let data = null;
-        try { data = JSON.parse(text); } catch { /* not JSON */ }
-
-        if (!response.ok) {
-            showError((data && data.error) || text || ("HTTP " + response.status));
-        } else if (!data) {
-            showError("The server returned an unexpected response.");
-        } else {
-            showResults(data);
-        }
+        showResults(await getJson("/api/analyze?repo=" + encodeURIComponent(repo)));
     } catch (err) {
-        showError("Could not reach the AgentLens server (" + err.message + ").");
+        showError(err.message);
     } finally {
         button.disabled = false;
     }
 });
+
+// GETs a JSON reply. Throws an Error with a message fit for display on failure.
+async function getJson(url) {
+    let response;
+    try {
+        response = await fetch(url);
+    } catch (err) {
+        throw new Error("Could not reach the AgentLens server (" + err.message + ").");
+    }
+    const text = await response.text();
+
+    // The API answers in JSON ({"error": ...} on failure); fall back to the raw
+    // text in case something in between (a proxy, a crash) returns something else.
+    let data;
+    let isJson = true;
+    try { data = JSON.parse(text); } catch { isJson = false; }
+
+    if (!response.ok) {
+        throw new Error((isJson && data && data.error) || text || ("HTTP " + response.status));
+    }
+    if (!isJson) throw new Error("The server returned an unexpected response.");
+    return data;
+}
 
 function showMessage(message) {
     results.replaceChildren(element("p", message, "message"));
@@ -168,6 +176,8 @@ function showResults(data) {
     }
 
     children.push(buildAnalytics(analytics, files, groups));
+    maintenanceOpen = false;   // it fetches when opened, so each analysis starts closed
+    children.push(buildMaintenance(data.repository));
 
     if (files.length === 0) {
         children.push(element("p", "No agent configuration files found.", "message"));
@@ -200,16 +210,100 @@ function buildSummary(data, files) {
         element("span", plural(typeCount, "type"), "chip"));
     summary.appendChild(chips);
 
+    // Toggles for the cards below the summary, at the right end of the row.
+    const actions = document.createElement("div");
+    actions.className = "summary-actions";
+    actions.append(
+        cardToggle("analytics-toggle", "analytics-card", "icon-analytics", "Analytics",
+                   analyticsOpen, () => setAnalyticsOpen(!analyticsOpen)),
+        cardToggle("maintenance-toggle", "maintenance-card", "icon-maintenance", "Maintenance",
+                   maintenanceOpen, () => setMaintenanceOpen(!maintenanceOpen, data.repository)));
+    summary.appendChild(actions);
+    return summary;
+}
+
+function cardToggle(id, cardId, iconId, label, open, onClick) {
     const toggle = document.createElement("button");
     toggle.type = "button";
-    toggle.id = "analytics-toggle";
+    toggle.id = id;
     toggle.className = "link-button";
-    toggle.setAttribute("aria-controls", "analytics-card");
-    toggle.setAttribute("aria-expanded", String(analyticsOpen));
-    toggle.append(icon("icon-analytics"), "Analytics");
-    toggle.addEventListener("click", () => setAnalyticsOpen(!analyticsOpen));
-    summary.appendChild(toggle);
-    return summary;
+    toggle.setAttribute("aria-controls", cardId);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.append(icon(iconId), label);
+    toggle.addEventListener("click", onClick);
+    return toggle;
+}
+
+// A card with an icon, a title and a close button that hands focus back to its toggle.
+function cardShell(id, iconId, titleText, onClose) {
+    const card = document.createElement("section");
+    card.id = id;
+    card.className = "analytics";
+    card.setAttribute("aria-labelledby", id + "-title");
+
+    const header = document.createElement("header");
+    header.className = "analytics-header";
+    const title = document.createElement("h3");
+    title.id = id + "-title";
+    title.append(icon(iconId), titleText);
+
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "icon-button";
+    close.setAttribute("aria-label", "Close " + titleText.toLowerCase());
+    close.appendChild(icon("icon-close"));
+    close.addEventListener("click", onClose);
+    header.append(title, close);
+
+    card.appendChild(header);
+    return card;
+}
+
+// ---- Maintenance patterns -------------------------------------------------------
+// GET /api/getcommits?repo=owner/repo (handleGetCommits in agentlens_server/endpoints.cpp).
+// The reply format isn't settled yet, so for now the card shows the raw JSON.
+// The request is sent each time the card is opened.
+
+let maintenanceOpen = false;
+let maintenanceRequest = 0;   // id of the latest request; older replies are ignored
+
+function buildMaintenance(repo) {
+    const card = cardShell("maintenance-card", "icon-maintenance", "Maintenance patterns", () => {
+        setMaintenanceOpen(false, repo);
+        document.getElementById("maintenance-toggle")?.focus();
+    });
+    card.hidden = !maintenanceOpen;
+    const body = document.createElement("div");
+    body.id = "maintenance-body";
+    card.appendChild(body);
+    return card;
+}
+
+function setMaintenanceOpen(open, repo) {
+    maintenanceOpen = open;
+    const card = document.getElementById("maintenance-card");
+    const toggle = document.getElementById("maintenance-toggle");
+    if (card) card.hidden = !open;
+    if (toggle) toggle.setAttribute("aria-expanded", String(open));
+    if (open) loadMaintenance(repo);
+}
+
+async function loadMaintenance(repo) {
+    const body = document.getElementById("maintenance-body");
+    if (!body) return;
+    const request = ++maintenanceRequest;
+    body.replaceChildren(note("Loading commits for " + repo + "…"));
+
+    let content;
+    try {
+        const data = await getJson("/api/getcommits?repo=" + encodeURIComponent(repo));
+        content = [note("Raw server response from /api/getcommits."),
+                   element("pre", JSON.stringify(data, null, 2), "raw-json")];
+    } catch (err) {
+        content = [element("p", err.message, "analytics-note error")];
+    }
+    // A newer request (card reopened) or a new analysis replaced this one.
+    if (request === maintenanceRequest && body.isConnected) body.replaceChildren(...content);
 }
 
 // ---- Analytics -----------------------------------------------------------------
@@ -234,28 +328,11 @@ function setAnalyticsOpen(open) {
 
 function buildAnalytics(analytics, files, groups) {
     const fileCount = files.length;
-    const card = document.createElement("section");
-    card.id = "analytics-card";
-    card.className = "analytics";
-    card.hidden = !analyticsOpen;
-    card.setAttribute("aria-labelledby", "analytics-title");
-
-    const header = document.createElement("header");
-    header.className = "analytics-header";
-    const title = document.createElement("h3");
-    title.id = "analytics-title";
-    title.append(icon("icon-analytics"), "Analytics");
-
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "icon-button";
-    close.setAttribute("aria-label", "Close analytics");
-    close.appendChild(icon("icon-close"));
-    close.addEventListener("click", () => {
+    const card = cardShell("analytics-card", "icon-analytics", "Analytics", () => {
         setAnalyticsOpen(false);
         document.getElementById("analytics-toggle")?.focus();
     });
-    header.append(title, close);
+    card.hidden = !analyticsOpen;
 
     const grid = document.createElement("div");
     grid.className = "analytics-grid";
@@ -265,7 +342,7 @@ function buildAnalytics(analytics, files, groups) {
         analyticsSection("By type", typeContent(analytics, fileCount, groups)),
         analyticsSection("Location", locationContent(analytics.location, files, caption)));
 
-    card.append(header, grid);
+    card.appendChild(grid);
     return card;
 }
 

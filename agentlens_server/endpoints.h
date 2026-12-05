@@ -19,3 +19,6 @@ extern ApiResponse handleRepos(const std::string &owner);
 
 // GET /api/analyze?repo=owner/repo
 extern ApiResponse handleAnalyze(const std::string &repoName);
+
+// GET /api/getcommits?repo=owner/repo
+extern ApiResponse handleGetCommits(const std::string& repoName);

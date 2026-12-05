@@ -3,6 +3,7 @@
 #include <string>
 
 #include "endpoints.h"
+#include "github/commit.h"
 #include "logging/logging.h"
 
 using namespace httplib;
@@ -83,6 +84,19 @@ int main()
                     return send(res, errorResponse(400, "invalid 'repo' param"));
 
                 send(res, handleAnalyze(repoName));
+            });
+
+    svr.Get("/api/getcommits",
+            [](const Request &req, Response &res)
+            {
+                if (!req.has_param("repo"))
+                    return send(res, errorResponse(400, "missing 'repo' param"));
+
+                std::string repoName = req.get_param_value("repo");
+                if (repoName.find('/') == std::string::npos)
+                    return send(res, errorResponse(400, "invalid 'repo' param"));
+
+                send(res, handleGetCommits(repoName));
             });
 
     svr.set_mount_point("/", AGENTLENS_WEB_DIR);

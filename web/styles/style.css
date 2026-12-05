@@ -211,14 +211,20 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 /* ---- Analytics -------------------------------------------------------------- */
 
-/* "Analytics" toggle at the right end of the summary row. The extra :not(:disabled)
-   outranks the global button:hover rule. */
+/* "Analytics" and "Maintenance" toggles at the right end of the summary row. */
+.summary-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: auto;
+}
+
+/* The extra :not(:disabled) outranks the global button:hover rule. */
 .link-button {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     height: auto;
-    margin-left: auto;
     padding: 5px 12px;
     border: 1px solid transparent;
     background: transparent;
@@ -260,6 +266,21 @@ button:disabled { opacity: 0.55; cursor: default; }
 }
 
 .analytics-header h3 .icon { color: var(--accent); }
+
+/* Maintenance patterns card: raw server reply until its format is settled. */
+.analytics-note.error { color: var(--error); }
+
+.raw-json {
+    max-height: 480px;
+    margin: 10px 0 0;
+    padding: 12px 14px;
+    overflow: auto;
+    border-radius: var(--radius);
+    background: var(--surface-muted);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    line-height: 1.5;
+}
 
 .icon-button {
     display: inline-grid;

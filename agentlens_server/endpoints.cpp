@@ -4,6 +4,7 @@
 #include "../agentlens_core/analytics/structure.h"
 #include "../agentlens_core/json/parser.h"
 #include "github/request.h"
+#include "github/commit.h"
 #include "logging/logging.h"
 
 #include <filesystem>
@@ -127,5 +128,31 @@ ApiResponse handleAnalyze(const std::string &repoName)
     reply["analytics"]["location"] = locationStats;
     reply["analytics"]["size_by_type"] = sizeStatsByType;
     reply["analytics"]["location_by_type"] = locationStatsByType;
+    return jsonResponse(200, reply);
+}
+
+ApiResponse handleGetCommits(const std::string& repoName)
+{
+    GitHubRepo gitHubRepo;
+    GitHubResponse repoResponse = getGitHubRepo(repoName, gitHubRepo);
+    if (repoResponse.responseStatus != 200)
+        return errorResponse(repoResponse.responseStatus, repoResponse.error);
+
+    GitHubMetadata metadata = gitHubRepo.m_metadata;
+    const std::string defaultBranch = metadata.defaultBranch;
+
+    // For each agent configuration file, get the list of commits between
+    // today - 180 days and today.
+    std::vector<GitHubCommit> commits;
+    getGitHubCommits(repoName, defaultBranch, commits);
+    json jcommits;
+
+    for (const auto &commit : commits)
+    {
+        jcommits[commit.sha] = commit.date;
+    }
+
+    json reply;
+    reply["commits"] = jcommits;
     return jsonResponse(200, reply);
 }

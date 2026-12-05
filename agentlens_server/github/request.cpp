@@ -1,4 +1,5 @@
 #include "request.h"
+#include "commit.h"
 #include <httplib.h>
 #include <cctype>
 
@@ -196,4 +197,25 @@ tuple<GitHubResponse,GitHubMetadata> getGitHubTree(std::string_view repo_string,
             response.error = "Invalid JSON!";
     }
     return tuple(response, metadata);
+}
+
+GitHubResponse getGitHubCommits(std::string_view repo_string, std::string_view defaultBranch, std::vector<GitHubCommit>& commits)
+{
+    Client client(GITHUB_API_PREFIX);
+    initGitHubClient(client);
+
+    auto res = client.Get("/repos/" + std::string(repo_string) + "/commits?path=" + std::string("CLAUDE.md") + "&" + std::string(defaultBranch));
+
+    GitHubResponse response;
+    bool valid = isResponseValid(res, response);
+    if (valid)
+    {
+        if (!response.body.is_discarded() && response.body.is_array())
+        {
+            getGitHubCommits(response.body, commits, "CLAUDE.md");
+        }
+        else
+            response.error = "Invalid JSON!";
+    }
+    return response;
 }

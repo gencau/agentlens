@@ -10,6 +10,7 @@ add_executable(agentlens_server
                 main.cpp
                 endpoints.cpp
                 github/request.cpp
+                github/commit.cpp
                 logging/logging.cpp)
 target_compile_options(agentlens_server PRIVATE -Wall -Wextra -Wpedantic)
 
