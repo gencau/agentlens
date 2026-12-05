@@ -1,5 +1,6 @@
 #include "../analytics/structure.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <initializer_list>
@@ -15,6 +16,36 @@ ConfigFileCollection makeCollection(
     for (const auto &[path, size] : files)
         collection.addConfig(ConfigFile(path, ConfigType::Context, size));
     return collection;
+}
+
+// Builds a collection from paths only, for tests where sizes don't matter.
+ConfigFileCollection makePaths(std::initializer_list<const char *> paths)
+{
+    ConfigFileCollection collection;
+    for (const char *path : paths)
+        collection.addConfig(ConfigFile(path, ConfigType::Context, 1));
+    return collection;
+}
+
+// Builds a collection with explicit types.
+ConfigFileCollection makeTyped(std::initializer_list<ConfigFile> files)
+{
+    ConfigFileCollection collection;
+    for (const auto &file : files)
+        collection.addConfig(file);
+    return collection;
+}
+
+// Two Context files and three Skill files with known stats per type.
+ConfigFileCollection mixedTypes()
+{
+    return makeTyped({
+        ConfigFile("AGENTS.md", ConfigType::Context, 10),
+        ConfigFile("docs/CLAUDE.md", ConfigType::Context, 30),
+        ConfigFile(".claude/skills/a/SKILL.md", ConfigType::Skill, 100),
+        ConfigFile(".claude/skills/b/SKILL.md", ConfigType::Skill, 600),
+        ConfigFile(".claude/skills/c/SKILL.md", ConfigType::Skill, 200),
+    });
 }
 } // namespace
 
@@ -126,4 +157,161 @@ TEST(SizeStatsTest, ToJson)
     EXPECT_EQ(j.at("mean_size"), 20);
     EXPECT_EQ(j.at("median_size"), 20);
     EXPECT_EQ(j.size(), 5u);
+}
+
+// ---- Location ---------------------------------------------------------------
+
+TEST(LocationStatsTest, EmptyCollectionIsAllZero)
+{
+    Structural structural(ConfigFileCollection{});
+    const LocationStats &stats = structural.getLocationStats();
+
+    EXPECT_EQ(stats.atTopLevel, 0u);
+    EXPECT_EQ(stats.nested, 0u);
+    EXPECT_EQ(stats.maxLevel, 0u);
+}
+
+TEST(LocationStatsTest, TopLevelFilesHaveDepthZero)
+{
+    Structural structural(makePaths({"AGENTS.md", "CLAUDE.md"}));
+    const LocationStats &stats = structural.getLocationStats();
+
+    EXPECT_EQ(stats.atTopLevel, 2u);
+    EXPECT_EQ(stats.nested, 0u);
+    EXPECT_EQ(stats.maxLevel, 0u);
+}
+
+TEST(LocationStatsTest, NestedFilesCountTheirFolders)
+{
+    // Also a regression test: computing the depth over two separate parent_path()
+    // temporaries looped forever here.
+    Structural structural(makePaths({"AGENTS.md", "docs/AGENTS.md", "a/b/c/CLAUDE.md"}));
+    const LocationStats &stats = structural.getLocationStats();
+
+    EXPECT_EQ(stats.atTopLevel, 1u);
+    EXPECT_EQ(stats.nested, 2u);
+    EXPECT_EQ(stats.maxLevel, 3u);
+}
+
+TEST(LocationStatsTest, MaxDepthIsTheDeepestNotTheLast)
+{
+    // Path order puts the deepest file first: a shallower file after it must not lower the max.
+    Structural structural(makePaths({"a/b/c/d/AGENTS.md", "z/AGENTS.md"}));
+
+    EXPECT_EQ(structural.getLocationStats().maxLevel, 4u);
+}
+
+TEST(LocationStatsTest, HiddenFoldersCountLikeAnyOther)
+{
+    // .claude / skills / my-skill
+    Structural structural(makePaths({".claude/skills/my-skill/SKILL.md"}));
+    const LocationStats &stats = structural.getLocationStats();
+
+    EXPECT_EQ(stats.nested, 1u);
+    EXPECT_EQ(stats.maxLevel, 3u);
+}
+
+TEST(LocationStatsTest, ToJson)
+{
+    Structural structural(makePaths({"AGENTS.md", "docs/AGENTS.md", "a/b/c/CLAUDE.md"}));
+    nlohmann::json j;
+    to_json(j, structural.getLocationStats());
+
+    EXPECT_EQ(j.at("top_level"), 1);
+    EXPECT_EQ(j.at("nested"), 2);
+    EXPECT_EQ(j.at("max_depth"), 3);
+    EXPECT_EQ(j.size(), 3u);
+}
+
+// ---- Per type ---------------------------------------------------------------
+
+TEST(ByTypeTest, EmptyCollectionHasNoTypes)
+{
+    Structural structural(ConfigFileCollection{});
+
+    EXPECT_TRUE(structural.getSizeByType().empty());
+    EXPECT_TRUE(structural.getLocationByType().empty());
+}
+
+TEST(ByTypeTest, OnlyTypesPresentGetAnEntry)
+{
+    Structural structural(makePaths({"AGENTS.md", "docs/CLAUDE.md"}));   // all Context
+
+    ASSERT_EQ(structural.getSizeByType().size(), 1u);
+    ASSERT_EQ(structural.getLocationByType().size(), 1u);
+    EXPECT_EQ(structural.getSizeByType().count(ConfigType::Context), 1u);
+    EXPECT_EQ(structural.getSizeByType().count(ConfigType::Skill), 0u);
+}
+
+TEST(ByTypeTest, SizeStatsUseOnlyThatTypesFiles)
+{
+    Structural structural(mixedTypes());
+    const auto &byType = structural.getSizeByType();
+    ASSERT_EQ(byType.size(), 2u);
+
+    const SizeStats &context = byType.at(ConfigType::Context);   // 10, 30
+    EXPECT_EQ(context.totalSize, 40u);
+    EXPECT_EQ(context.minSize, 10u);
+    EXPECT_EQ(context.maxSize, 30u);
+    EXPECT_EQ(context.meanSize, 20u);
+    EXPECT_EQ(context.medianSize, 20u);
+
+    const SizeStats &skill = byType.at(ConfigType::Skill);       // 100, 200, 600
+    EXPECT_EQ(skill.totalSize, 900u);
+    EXPECT_EQ(skill.minSize, 100u);
+    EXPECT_EQ(skill.maxSize, 600u);
+    EXPECT_EQ(skill.meanSize, 300u);
+    EXPECT_EQ(skill.medianSize, 200u);
+}
+
+TEST(ByTypeTest, LocationStatsUseOnlyThatTypesFiles)
+{
+    Structural structural(mixedTypes());
+    const auto &byType = structural.getLocationByType();
+    ASSERT_EQ(byType.size(), 2u);
+
+    const LocationStats &context = byType.at(ConfigType::Context);   // AGENTS.md, docs/CLAUDE.md
+    EXPECT_EQ(context.atTopLevel, 1u);
+    EXPECT_EQ(context.nested, 1u);
+    EXPECT_EQ(context.maxLevel, 1u);
+
+    const LocationStats &skill = byType.at(ConfigType::Skill);       // .claude/skills/<name>/SKILL.md
+    EXPECT_EQ(skill.atTopLevel, 0u);
+    EXPECT_EQ(skill.nested, 3u);
+    EXPECT_EQ(skill.maxLevel, 3u);
+}
+
+TEST(ByTypeTest, OverallStatsStillCoverAllTypes)
+{
+    Structural structural(mixedTypes());   // sizes 10, 30, 100, 200, 600
+    const SizeStats &size = structural.getSizeStats();
+    const LocationStats &location = structural.getLocationStats();
+
+    EXPECT_EQ(size.totalSize, 940u);
+    EXPECT_EQ(size.minSize, 10u);
+    EXPECT_EQ(size.maxSize, 600u);
+    EXPECT_EQ(size.medianSize, 100u);
+    EXPECT_EQ(location.atTopLevel, 1u);
+    EXPECT_EQ(location.nested, 4u);
+    EXPECT_EQ(location.maxLevel, 3u);
+}
+
+TEST(ByTypeTest, TypesAddUpToTheOverallStats)
+{
+    Structural structural(mixedTypes());
+
+    std::uintmax_t total = 0, top = 0, nested = 0, deepest = 0;
+    for (const auto &[type, stats] : structural.getSizeByType())
+        total += stats.totalSize;
+    for (const auto &[type, stats] : structural.getLocationByType())
+    {
+        top += stats.atTopLevel;
+        nested += stats.nested;
+        deepest = std::max(deepest, stats.maxLevel);
+    }
+
+    EXPECT_EQ(total, structural.getSizeStats().totalSize);
+    EXPECT_EQ(top, structural.getLocationStats().atTopLevel);
+    EXPECT_EQ(nested, structural.getLocationStats().nested);
+    EXPECT_EQ(deepest, structural.getLocationStats().maxLevel);
 }

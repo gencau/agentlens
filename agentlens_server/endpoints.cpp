@@ -100,8 +100,8 @@ ApiResponse handleAnalyze(const std::string &repoName)
     // By-type analytics
     json sizeStatsByType;
     json locationStatsByType;
-    std::map<ConfigType, SizeStats> sizesByType = str.getSizeByType();
-    std::map<ConfigType, LocationStats> locationByType = str.getLocationByType();
+    const std::map<ConfigType, SizeStats>& sizesByType = str.getSizeByType();
+    const std::map<ConfigType, LocationStats>& locationByType = str.getLocationByType();
     for (const auto &[type, stats] : sizesByType)
     {
         json typeStats;
