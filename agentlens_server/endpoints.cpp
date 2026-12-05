@@ -140,11 +140,15 @@ ApiResponse handleGetCommits(const std::string& repoName)
 
     GitHubMetadata metadata = gitHubRepo.m_metadata;
     const std::string defaultBranch = metadata.defaultBranch;
+    getCommitSHA(gitHubRepo.m_repoName, defaultBranch, metadata);
 
     // For each agent configuration file, get the list of commits between
     // today - 180 days and today.
     std::vector<GitHubCommit> commits;
-    getGitHubCommits(repoName, defaultBranch, commits);
+    GitHubResponse response = getGitHubCommits(repoName, metadata.commitSha, commits);
+    if (response.responseStatus != 200)
+        return errorResponse(response.responseStatus, "Could not get commits for repository " +
+                                                      repoName + ": " + response.error);
     json jcommits;
 
     for (const auto &commit : commits)

@@ -9,5 +9,5 @@ struct GitHubCommit
     std::string date;
 };
 
-extern void getGitHubCommits(nlohmann::json j, std::vector<GitHubCommit>& commits, std::string filename);
-extern void to_json(nlohmann::json j, const GitHubCommit& commit);
+extern void getGitHubCommits(const nlohmann::json& j, std::vector<GitHubCommit>& commits);
+extern void to_json(nlohmann::json& j, const GitHubCommit& commit);

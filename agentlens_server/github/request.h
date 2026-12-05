@@ -34,4 +34,4 @@ extern GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& re
 extern std::tuple<GitHubResponse,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view default_branch);
 extern std::tuple<std::vector<std::string>, GitHubResponse> getReposForOwner(const std::string& owner);
 extern void getCommitSHA(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata);
-extern GitHubResponse getGitHubCommits(std::string_view repo_string, std::string_view defaultBranch, std::vector<GitHubCommit>& commits);
+extern GitHubResponse getGitHubCommits(const std::string& repo_string, const std::string& sha, std::vector<GitHubCommit>& commits);
