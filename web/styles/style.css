@@ -11,6 +11,8 @@
     --accent-text: #ffffff;
     --error: #b42318;
     --error-bg: #fef3f2;
+    --chart-bar: #0d9488;       /* chart marks; checked for 3:1 contrast on --surface */
+    --chart-bar-hover: #0f766e;
     --radius: 4px;              /* shared by inputs, button and tiles */
     --tile-height: 340px;       /* fixed; longer lists scroll inside the tile */
     --shadow: 0 1px 2px rgba(16, 32, 31, 0.06), 0 4px 16px rgba(16, 32, 31, 0.04);
@@ -30,6 +32,8 @@
         --accent-strong: #5eead4;
         --accent-soft: #123b37;
         --accent-text: #042f2c;
+        --chart-bar: #0fa898;   /* darker than --accent, which is too bright for filled marks */
+        --chart-bar-hover: #2dd4bf;
         --error: #ff8a80;
         --error-bg: #2b1a1a;
         --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.2);
@@ -300,20 +304,6 @@ button:disabled { opacity: 0.55; cursor: default; }
     text-transform: uppercase;
 }
 
-.analytics-section.placeholder {
-    border-style: dashed;
-    background: var(--surface-muted);
-}
-
-.soon {
-    padding: 1px 8px;
-    border-radius: var(--radius);
-    background: var(--surface);
-    font-size: 0.7rem;
-    letter-spacing: 0.02em;
-    text-transform: none;
-}
-
 .analytics-note {
     margin: 0;
     color: var(--muted);
@@ -358,11 +348,120 @@ button:disabled { opacity: 0.55; cursor: default; }
 /* Exact byte count on hover */
 .stats-table td[title] { cursor: help; }
 
+/* Percentage after a file count; fixed width keeps the numbers aligned. */
+.stats-table .share {
+    display: inline-block;
+    min-width: 4.5ch;
+    margin-left: 6px;
+    color: var(--muted);
+    font-size: 0.85em;
+    font-weight: 400;
+}
+
 .stats-table tfoot th,
 .stats-table tfoot td {
     border-bottom: none;
     border-top: 2px solid var(--border);
     font-weight: 600;
+}
+
+/* ---- Distribution charts (columnChart in scripts.js) ------------------------ */
+
+/* Side margins leave room for the edge labels centered on the outer boundaries. */
+.chart { margin: 4px 12px 10px; }
+
+.chart-plot,
+.chart-axis {
+    display: grid;
+    grid-template-columns: repeat(var(--bins), minmax(0, 1fr));
+    column-gap: 2px;
+}
+
+.chart-plot {
+    grid-template-rows: 100%;   /* definite column height, so bar heights in % resolve */
+    height: 76px;
+    padding-top: 16px;          /* room for the count above the tallest bar */
+    border-bottom: 1px solid var(--border);
+}
+
+/* The whole column is the hover target, not just the bar. */
+.chart-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    min-width: 0;
+    cursor: help;
+}
+
+.chart-bar {
+    flex: none;
+    width: 100%;
+    max-width: 24px;
+    min-height: 2px;
+    border-radius: 4px 4px 0 0;
+    background: var(--chart-bar);
+    transition: background-color 0.15s;
+}
+
+.chart-col:hover .chart-bar { background: var(--chart-bar-hover); }
+
+.chart-value {
+    flex: none;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.chart-axis > div {
+    position: relative;
+    min-height: 1.5em;
+    text-align: center;
+}
+
+.chart-tick {
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Range edges sit on the boundary between two columns (the middle of the gap). */
+.chart-tick.start,
+.chart-tick.end {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+}
+
+.chart-tick.start { left: -1px; }
+.chart-tick.end { left: 100%; }
+
+.chart-caption {
+    color: var(--muted);
+    font-size: 0.7rem;
+    text-align: center;
+}
+
+/* Share of files under each type name in the "By type" table. */
+.meter {
+    display: block;
+    max-width: 160px;
+    height: 6px;
+    margin: 4px 0 2px;
+    border-radius: 3px;
+    background: var(--accent-soft);
+    overflow: hidden;
+}
+
+.meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--chart-bar);
 }
 
 .notice {
@@ -419,24 +518,73 @@ button:disabled { opacity: 0.55; cursor: default; }
     text-align: center;
 }
 
-/* The header stays put; only the list scrolls. */
-.tile ul {
+.tile-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Analytics button in the tile header: pressed while the tile shows its stats. */
+.tile-header .icon-button {
+    width: 28px;
+    height: 28px;
+    color: var(--accent);
+}
+
+.tile-header .icon-button:hover:not(:disabled) { color: var(--accent-strong); }
+
+.tile-header .icon-button[aria-pressed="true"] {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+}
+
+/* The header stays put; only the body (file list or stats) scrolls. */
+.tile-body {
     flex: 1;
     min-height: 0;              /* lets the flex child shrink so overflow can scroll */
     margin: 0;
-    padding: 0 8px 10px;
-    list-style: none;
     overflow-y: auto;
     overscroll-behavior: contain; /* reaching the end doesn't scroll the page */
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
 }
 
-/* A thin line under the header once the list is scrolled (set from scripts.js). */
+.tile ul {
+    padding: 0 8px 10px;
+    list-style: none;
+}
+
+.tile-stats { padding: 0 16px 12px; }
+
+.tile-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 4px 20px;
+}
+
+.tile-stats h4 {
+    margin: 4px 0 2px;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.tile-stats-grid > section { margin-bottom: 10px; }
+
+.tile-stats .chart-plot { height: 60px; }   /* shorter in the fixed-height tile */
+
+.tile-stats .stats-table { font-size: 0.85rem; }
+
+.tile-stats .stats-table th,
+.tile-stats .stats-table td { padding: 4px 2px; }
+
+/* A thin line under the header once the body is scrolled (set from scripts.js). */
 .tile.scrolled .tile-header { box-shadow: 0 1px 0 var(--border); }
 
-/* Fade the bottom edge while more items are below (macOS hides scrollbars until you scroll). */
-.tile.has-more ul {
+/* Fade the bottom edge while more is below (macOS hides scrollbars until you scroll). */
+.tile.has-more .tile-body {
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
             mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
 }

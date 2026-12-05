@@ -93,7 +93,27 @@ ApiResponse handleAnalyze(const std::string &repoName)
     /// Build analytics
     Structural str(collection);
     json sizeStats;
+    json locationStats;
     to_json(sizeStats, str.getSizeStats());
+    to_json(locationStats, str.getLocationStats());
+
+    // By-type analytics
+    json sizeStatsByType;
+    json locationStatsByType;
+    std::map<ConfigType, SizeStats> sizesByType = str.getSizeByType();
+    std::map<ConfigType, LocationStats> locationByType = str.getLocationByType();
+    for (const auto &[type, stats] : sizesByType)
+    {
+        json typeStats;
+        to_json(typeStats, stats);
+        sizeStatsByType[toString(type)] = typeStats;
+    }
+    for (const auto &[type, stats] : locationByType)
+    {
+        json typeStats;
+        to_json(typeStats, stats);
+        locationStatsByType[toString(type)] = typeStats;
+    }
 
     json reply;
     reply["repository"] = repoName;
@@ -102,7 +122,10 @@ ApiResponse handleAnalyze(const std::string &repoName)
     reply["count"] = agentConfigs.size();
     reply["files"] = agentConfigs;
 
-    // Add size analytics
+    // Add analytics, global and by configuration type
     reply["analytics"]["size"] = sizeStats;
+    reply["analytics"]["location"] = locationStats;
+    reply["analytics"]["size_by_type"] = sizeStatsByType;
+    reply["analytics"]["location_by_type"] = locationStatsByType;
     return jsonResponse(200, reply);
 }

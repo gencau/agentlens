@@ -12,9 +12,10 @@ ConfigFileCollection findConfigs(const std::filesystem::path& root)
     {
         if (entry.is_regular_file()) 
         {
-            if (auto type = classifyConfig(entry.path())) 
+            auto relativePath = entry.path().lexically_relative(root);
+            if (auto type = classifyConfig(relativePath)) 
             {
-                configs.addConfig({entry.path(), type.value(), entry.file_size()});
+                configs.addConfig({relativePath, type.value(), entry.file_size()});
             }
         }
     }

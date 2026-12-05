@@ -20,7 +20,8 @@ ConfigFileCollection makeCollection(
 
 TEST(SizeStatsTest, EmptyCollectionIsAllZero)
 {
-    const SizeStats &stats = Structural(ConfigFileCollection{}).getSizeStats();
+    Structural structural(ConfigFileCollection{});
+    const SizeStats &stats = structural.getSizeStats();
 
     EXPECT_EQ(stats.totalSize, 0u);
     EXPECT_EQ(stats.minSize, 0u);

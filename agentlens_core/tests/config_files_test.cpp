@@ -89,21 +89,21 @@ TEST_F(TempDirectoryFixture, TestTraversal) {
     size = std::filesystem::file_size(fileOnDisk, ec);
     ASSERT_NE(ec.value(), 0);
 
-    auto it = configs.getConfigs().find(ConfigFile(tempDir / "AGENTS.md", type, 0));
+    auto it = configs.getConfigs().find(ConfigFile("AGENTS.md", type, 0));
     ASSERT_NE(it, configs.getConfigs().end());
     EXPECT_EQ(it->getSize(), 1u);
 
     // Check that only the agent config files are found
     EXPECT_EQ(configs.getConfigs().size(), 7);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "AGENTS.md", type, 0)) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "CLAUDE.md", type, 0)) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "GEMINI.md", type, 0)) > 0);
-    EXPECT_FALSE(configs.getConfigs().count(ConfigFile(tempDir / "NOT_AGENT.md", type, 0)) > 0);
-    EXPECT_FALSE(configs.getConfigs().count(ConfigFile(tempDir / "a/NOT_AGENT.md", type, 0)) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/AGENTS.md", type, 0)) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/CLAUDE.md", type, 0)) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/GEMINI.md", type, 0)) > 0);
-    EXPECT_TRUE(configs.getConfigs().count(ConfigFile(tempDir / "a/b/c/AGENTS.md", type, 0)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile("AGENTS.md", type, 0)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile("CLAUDE.md", type, 0)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile("GEMINI.md", type, 0)) > 0);
+    EXPECT_FALSE(configs.getConfigs().count(ConfigFile("NOT_AGENT.md", type, 0)) > 0);
+    EXPECT_FALSE(configs.getConfigs().count(ConfigFile("a/NOT_AGENT.md", type, 0)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile("a/AGENTS.md", type, 0)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile("a/b/CLAUDE.md", type, 0)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile("a/b/GEMINI.md", type, 0)) > 0);
+    EXPECT_TRUE(configs.getConfigs().count(ConfigFile("a/b/c/AGENTS.md", type, 0)) > 0);
 
     // Every file found on disk should carry its real size.
     for (const auto& config : configs.getConfigs())
