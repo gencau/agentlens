@@ -6,11 +6,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(HTTPLIB_REQUIRE_OPENSSL ON CACHE BOOL "" FORCE)
 
+set(snapshot_sources
+    github/commit.cpp
+    snapshot/repo_snapshot.cpp
+    snapshot/writer.cpp)
+
 add_executable(agentlens_server 
                 main.cpp
                 endpoints.cpp
                 github/request.cpp
-                github/commit.cpp
+                ${snapshot_sources}
                 logging/logging.cpp)
 target_compile_options(agentlens_server PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -24,9 +29,18 @@ FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download
 FetchContent_MakeAvailable(json)
 
 target_link_libraries(agentlens_server PRIVATE httplib::httplib PUBLIC nlohmann_json::nlohmann_json PUBLIC agentlens_core)
+target_link_libraries(agentlens_server PRIVATE agentlens_utils)
 
 # Absolute path to the certs folder on whatever machine configures the build,
 # so the server finds its cert/key no matter which directory it is started from.
 target_compile_definitions(agentlens_server PRIVATE
     AGENTLENS_CERT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/certs"
     AGENTLENS_WEB_DIR="${CMAKE_SOURCE_DIR}/web")
+
+add_executable(agentlens_server_tests
+    tests/snapshot_test.cpp
+    ${snapshot_sources})
+target_link_libraries(agentlens_server_tests PRIVATE agentlens_core agentlens_utils GTest::gtest_main)
+target_compile_options(agentlens_server_tests PRIVATE -Wall -Wextra -Wpedantic)
+include(GoogleTest)
+gtest_discover_tests(agentlens_server_tests)
