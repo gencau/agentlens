@@ -31,5 +31,14 @@
             "externalConsole": false,
             "preLaunchTask": "CMake: build (Debug)"
         }
+        ,
+        {
+            "name": "Debug server (CodeLLDB)",
+            "type": "lldb",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/agentlens_server/agentlens_server",
+            "cwd": "${workspaceFolder}/agentlens_server",
+            "preLaunchTask": "CMake: build (Debug)"
+        }
     ]
 }

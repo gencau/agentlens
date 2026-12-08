@@ -72,7 +72,7 @@ namespace
 
     // A snapshot of the branch head, fetched now. nullopt (and logged) if
     // GitHub's committer date can't be read.
-    std::optional<RepoSnapshot> newSnapshot(const std::string &repoName, const GitHubMetadata &metadata)
+    std::optional<RepoSnapshot> newSnapshot(const std::string &repoName, const GitHubMetadata &metadata, bool fetchComplete)
     {
         const auto committerDate = fromIsoUtc(metadata.committerDate);
         if (!committerDate)
@@ -81,15 +81,16 @@ namespace
                     metadata.committerDate + "'");
             return std::nullopt;
         }
-        return RepoSnapshot(repoName, metadata.commitSha, std::chrono::system_clock::now(), *committerDate);
+        return RepoSnapshot(repoName, metadata.commitSha, std::chrono::system_clock::now(), 
+                            *committerDate, fetchComplete);
     }
 
     // The two save functions cache results on disk. Failures are logged rather
     // than returned: the GitHub requests succeeded, so the user still gets results.
     void saveConfigSnapshot(const std::string &repoName, const GitHubMetadata &metadata,
-                            ConfigFileCollection collection)
+                            ConfigFileCollection collection, bool fetchComplete)
     {
-        auto snap = newSnapshot(repoName, metadata);
+        auto snap = newSnapshot(repoName, metadata, fetchComplete);
         if (!snap)
             return;
         snap->setConfigFileCollection(std::move(collection));
@@ -101,9 +102,10 @@ namespace
     }
 
     void saveCommitsSnapshot(const std::string &repoName, const GitHubMetadata &metadata,
-                             std::vector<GitHubCommit> commits)
+                             CommitCollection commits)
     {
-        auto snap = newSnapshot(repoName, metadata);
+
+        auto snap = newSnapshot(repoName, metadata, /*fetchComplete=*/false);
         if (!snap)
             return;
         snap->setCommits(std::move(commits));
@@ -127,13 +129,13 @@ namespace
         return reply;
     }
 
-    // {"commits": {"<sha>": "<date>", ...}}
-    json commitsReply(const std::vector<GitHubCommit> &commits)
+    // {"complete": true, "files": {"<path>": {"complete": ..., "commits": [...]}, ...}}
+    json commitsReply(const CommitCollection &commits)
     {
-        json bySha = json::object();
-        for (const auto &commit : commits)
-            bySha[commit.sha] = commit.date;
-        return {{"commits", std::move(bySha)}};
+        json reply;
+        reply["complete"] = commits.isComplete();
+        reply["files"] = commits;
+        return reply;
     }
 } // namespace
 
@@ -170,12 +172,21 @@ ApiResponse handleAnalyze(const std::string &repoName)
 
     JsonSnapshotStore store;
     auto repoSnap = store.load(repoName, gitHubRepo.m_metadata.commitSha);
+    logLine("snapshot cache " + std::string(repoSnap ? "hit" : "miss") + " for " + repoName + "@" + gitHubRepo.m_metadata.commitSha);
+
     if (repoSnap.has_value())
     {
-        json configs_json;
-        to_json(configs_json, repoSnap->getConfigFiles().getConfigs());
+        json::array_t configs_json;
+        for (const auto& config : repoSnap->getConfigFiles().getConfigs())
+        {
+            json configf;
+            to_json(configf, config);
+            configf["link"] = fileLink(repoName, gitHubRepo.m_metadata.commitSha,
+                                       config.getPath());
+            configs_json.push_back(std::move(configf));
+        }
         json analytics = analyticsJson(repoSnap->getConfigFiles());
-        return jsonResponse(200, analyzeReply(repoName, gitHubRepo.m_metadata.defaultBranch, true, // TODO: save this flag
+        return jsonResponse(200, analyzeReply(repoName, gitHubRepo.m_metadata.defaultBranch, repoSnap->getFetchComplete(),
                                               std::move(configs_json), std::move(analytics)));
     }
 
@@ -213,7 +224,7 @@ ApiResponse handleAnalyze(const std::string &repoName)
 
     // Analytics first: saving the snapshot takes the collection.
     json analytics = analyticsJson(collection);
-    saveConfigSnapshot(repoName, metadata, std::move(collection));
+    saveConfigSnapshot(repoName, metadata, std::move(collection), treeResponse.complete);
 
     return jsonResponse(200, analyzeReply(repoName, defaultBranch, treeResponse.complete,
                                           std::move(agentConfigs), std::move(analytics)));
@@ -230,7 +241,7 @@ ApiResponse handleGetCommits(const std::string& repoName)
     // load commits if available
     JsonSnapshotStore store;
     auto repoSnap = store.load(repoName, gitHubRepo.m_metadata.commitSha);
-    if (repoSnap.has_value())
+    if (repoSnap.has_value() && repoSnap->hasCommits())
     {
         json reply = commitsReply(repoSnap->getCommits());
         return jsonResponse(200, reply);
@@ -238,11 +249,17 @@ ApiResponse handleGetCommits(const std::string& repoName)
 
     // For each agent configuration file, get the list of commits between
     // today - 180 days and today.
-    std::vector<GitHubCommit> commits;
-    GitHubResponse response = getGitHubCommits(repoName, metadata.commitSha, commits);
+    // TODO: loop over the snapshot's config files instead of a single path.
+    const std::string path = "CLAUDE.md";
+    FileCommits fileCommits;
+    GitHubResponse response = getGitHubCommits(repoName, metadata.commitSha, path, fileCommits.commits);
     if (response.responseStatus != 200)
         return errorResponse(response.responseStatus, "Could not get commits for repository " +
                                                       repoName + ": " + response.error);
+    fileCommits.complete = response.complete;
+
+    CommitCollection commits;
+    commits.setFileCommits(path, fileCommits);
 
     // Reply first: saving the snapshot takes the commits.
     json reply = commitsReply(commits);

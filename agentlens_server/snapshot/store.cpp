@@ -50,14 +50,17 @@ namespace
         if (!configFiles)
             return std::nullopt;
 
-        RepoSnapshot snap(name, sha, *fetched, *committerDate);
+        auto complete = j->value("fetch_complete", false);
+
+        RepoSnapshot snap(name, sha, *fetched, *committerDate, 
+                          complete);
         snap.setConfigFileCollection(std::move(*configFiles));
         return snap;
     }
 
     // Read commits.json. Return nullopt if the file is malformed, or if its
     // dates don't match the snapshot.
-    std::optional<std::vector<GitHubCommit>> readCommits(const fs::path& path, const RepoSnapshot& snap)
+    std::optional<CommitCollection> readCommits(const fs::path& path, const RepoSnapshot& snap)
     {
         const auto j = readJsonObject(path);
         if (!j)
@@ -67,19 +70,11 @@ namespace
         if (fromIsoUtc(j->value("committer_date", "")) != snap.getCommitterDate())
             return std::nullopt;
 
-        const auto array = j->find("commits");
-        if (array == j->end() || !array->is_array())
+        const auto files = j->find("files");
+        if (files == j->end())
             return std::nullopt;
 
-        std::vector<GitHubCommit> commits;
-        for (const auto& entry : *array)
-        {
-            auto commit = GitHubCommit::from_json(entry);
-            if (!commit)
-                return std::nullopt;
-            commits.push_back(std::move(*commit));
-        }
-        return commits;
+        return CommitCollection::from_json(*files);
     }
 }
 
@@ -133,6 +128,7 @@ std::error_code JsonSnapshotStore::saveConfigs(const RepoSnapshot& snap)
     nlohmann::json j;
     j["fetch_date"] = toIsoUtc(snap.getFetchDate());
     j["committer_date"] = toIsoUtc(snap.getCommitterDate());
+    j["fetch_complete"] = snap.getFetchComplete();
     j["configs"] = nlohmann::json(snap.getConfigFiles().getConfigs());
     const std::string contents = j.dump();
     
@@ -150,7 +146,7 @@ std::error_code JsonSnapshotStore::saveCommits(const RepoSnapshot& snap)
     nlohmann::json j;
     j["fetch_date"] = toIsoUtc(snap.getFetchDate());
     j["committer_date"] = toIsoUtc(snap.getCommitterDate());
-    j["commits"] = snap.getCommits();
+    j["files"] = snap.getCommits();   // each file has its own "complete" flag
 
     const std::string contents = j.dump();
     
@@ -185,6 +181,7 @@ void to_json(nlohmann::json& j, const RepoSnapshot& snap)
     j["sha"] = snap.getSha();
     j["fetch_date"] = toIsoUtc(snap.getFetchDate());
     j["committer_date"] = toIsoUtc(snap.getCommitterDate());
+    j["fetch_complete"] = snap.getFetchComplete();
     // This 'magically' works
     j["commits"] = snap.getCommits();
     j["config_files"] = snap.getConfigFiles().getConfigs();

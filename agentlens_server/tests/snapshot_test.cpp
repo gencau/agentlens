@@ -6,9 +6,11 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -24,33 +26,51 @@ const std::string sha = "0123456789abcdef0123456789abcdef01234567";
 
 TEST(RepoSnapshotTest, StoresMetadataAndStartsWithEmptyCollections)
 {
-    const RepoSnapshot snapshot("owner/repo", "branch-sha", fetchDate, committerDate);
+    const RepoSnapshot snapshot("owner/repo", "branch-sha", fetchDate, committerDate, true);
 
     EXPECT_EQ(snapshot.getName(), "owner/repo");
     EXPECT_EQ(snapshot.getSha(), "branch-sha");
     EXPECT_EQ(snapshot.getFetchDate(), fetchDate);
     EXPECT_EQ(snapshot.getCommitterDate(), committerDate);
-    EXPECT_TRUE(snapshot.getCommits().empty());
+    EXPECT_TRUE(snapshot.getFetchComplete());
+    EXPECT_FALSE(snapshot.hasCommits());
+    EXPECT_TRUE(snapshot.getCommits().getFiles().empty());
     EXPECT_TRUE(snapshot.getConfigFiles().getConfigs().empty());
+}
+
+// An empty collection still counts: commits were fetched and there were none.
+TEST(RepoSnapshotTest, SettingEmptyCommitsCountsAsHavingCommits)
+{
+    RepoSnapshot snapshot("owner/repo", "branch-sha", fetchDate, committerDate, true);
+    snapshot.setCommits(CommitCollection());
+
+    EXPECT_TRUE(snapshot.hasCommits());
+    EXPECT_TRUE(snapshot.getCommits().getFiles().empty());
 }
 
 TEST(RepoSnapshotTest, ReplacesCommitAndConfigCollections)
 {
-    RepoSnapshot snapshot("owner/repo", "branch-sha", fetchDate, committerDate);
-    snapshot.setCommits({{"CLAUDE.md", "discarded-sha", "1970-01-01T00:00:00Z"}});
+    RepoSnapshot snapshot("owner/repo", "branch-sha", fetchDate, committerDate, true);
+    CommitCollection oldCommits;
+    oldCommits.setFileCommits("CLAUDE.md", FileCommits{{{"discarded-sha", "1970-01-01T00:00:00Z"}}, true});
+    snapshot.setCommits(std::move(oldCommits));
     ConfigFileCollection oldConfigs;
     oldConfigs.addConfig({"CLAUDE.md", ConfigType::Context, 12});
     snapshot.setConfigFileCollection(std::move(oldConfigs));
 
-    snapshot.setCommits({{"AGENTS.md", "new-sha", "1970-01-01T00:00:01Z"},
-                         {"AGENTS.md", "old-sha", "1970-01-01T00:00:00Z"}});
+    CommitCollection newCommits;
+    newCommits.setFileCommits("AGENTS.md", FileCommits{{{"new-sha", "1970-01-01T00:00:01Z"},
+                                                        {"old-sha", "1970-01-01T00:00:00Z"}}, true});
+    snapshot.setCommits(std::move(newCommits));
     ConfigFileCollection newConfigs;
     newConfigs.addConfig({"AGENTS.md", ConfigType::Context, 42});
     snapshot.setConfigFileCollection(std::move(newConfigs));
 
-    const auto& commits = snapshot.getCommits();
+    const auto& files = snapshot.getCommits().getFiles();
+    ASSERT_EQ(files.size(), 1u);
+    ASSERT_EQ(files.count("AGENTS.md"), 1u);
+    const std::vector<GitHubCommit>& commits = files.at("AGENTS.md").commits;
     ASSERT_EQ(commits.size(), 2u);
-    EXPECT_EQ(commits[0].filename, "AGENTS.md");
     EXPECT_EQ(commits[0].sha, "new-sha");
     EXPECT_EQ(commits[0].date, "1970-01-01T00:00:01Z");
     EXPECT_EQ(commits[1].sha, "old-sha");
@@ -63,17 +83,111 @@ TEST(RepoSnapshotTest, ReplacesCommitAndConfigCollections)
     EXPECT_EQ(configs.begin()->getSize(), 42u);
 }
 
+// --- CommitCollection -------------------------------------------------------
+
+TEST(CommitCollectionTest, EmptyCollectionIsCompleteAndWritesAnEmptyObject)
+{
+    const CommitCollection commits;
+    EXPECT_TRUE(commits.isComplete());
+    EXPECT_EQ(nlohmann::json(commits), nlohmann::json::object());
+}
+
+TEST(CommitCollectionTest, IsIncompleteWhenAnyFileIs)
+{
+    CommitCollection commits;
+    commits.setFileCommits("AGENTS.md", FileCommits{{}, true});
+    EXPECT_TRUE(commits.isComplete());
+
+    commits.setFileCommits("CLAUDE.md", FileCommits{{}, false});
+    EXPECT_FALSE(commits.isComplete());
+}
+
+TEST(CommitCollectionTest, SettingAFileAgainReplacesIt)
+{
+    CommitCollection commits;
+    commits.setFileCommits("AGENTS.md", FileCommits{{{"old", "2026-11-30T12:00:00Z"}}, false});
+    commits.setFileCommits("AGENTS.md", FileCommits{{{"new", "2026-12-05T13:20:09Z"}}, true});
+
+    ASSERT_EQ(commits.getFiles().size(), 1u);
+    const FileCommits& file = commits.getFiles().at("AGENTS.md");
+    ASSERT_EQ(file.commits.size(), 1u);
+    EXPECT_EQ(file.commits[0].sha, "new");
+    EXPECT_TRUE(file.complete);
+}
+
+TEST(CommitCollectionTest, WritesOneEntryPerFile)
+{
+    CommitCollection commits;
+    commits.setFileCommits("AGENTS.md", FileCommits{{{"c1", "2026-11-30T12:00:00Z"}}, true});
+    commits.setFileCommits("CLAUDE.md", FileCommits{{}, false});
+
+    const auto expected = nlohmann::json::parse(R"({
+        "AGENTS.md": {"complete": true,  "commits": [{"sha": "c1", "date": "2026-11-30T12:00:00Z"}]},
+        "CLAUDE.md": {"complete": false, "commits": []}
+    })");
+    EXPECT_EQ(nlohmann::json(commits), expected);
+}
+
+TEST(CommitCollectionTest, ReadsBackWhatItWrote)
+{
+    CommitCollection written;
+    written.setFileCommits("AGENTS.md", FileCommits{{{"c2", "2026-12-05T13:20:09Z"},
+                                                     {"c1", "2026-11-30T12:00:00Z"}}, true});
+    written.setFileCommits("CLAUDE.md", FileCommits{{}, false});
+
+    const std::optional<CommitCollection> read = CommitCollection::from_json(nlohmann::json(written));
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(nlohmann::json(*read), nlohmann::json(written));
+    EXPECT_FALSE(read->isComplete());
+}
+
+TEST(CommitCollectionTest, RejectsMalformedJson)
+{
+    const char* malformed[] = {
+        R"([])",                                                          // not an object
+        R"({"AGENTS.md": []})",                                           // file isn't an object
+        R"({"AGENTS.md": {"commits": []}})",                              // no "complete"
+        R"({"AGENTS.md": {"complete": "yes", "commits": []}})",           // "complete" isn't a bool
+        R"({"AGENTS.md": {"complete": true}})",                           // no "commits"
+        R"({"AGENTS.md": {"complete": true, "commits": [{"sha": "c1"}]}})", // commit without date
+    };
+    for (const char* text : malformed)
+        EXPECT_FALSE(CommitCollection::from_json(nlohmann::json::parse(text)).has_value()) << text;
+}
+
+// Reads sha and committer date from GitHub's /commits reply, skipping entries without them.
+TEST(GitHubCommitTest, ReadsCommitsFromGitHubReply)
+{
+    const auto reply = nlohmann::json::parse(R"([
+        {"sha": "c2", "commit": {"committer": {"date": "2026-12-05T13:20:09Z"}}},
+        {"sha": "no-date", "commit": {"committer": {}}},
+        {"sha": "c1", "commit": {"committer": {"date": "2026-11-30T12:00:00Z"}}}
+    ])");
+
+    std::vector<GitHubCommit> commits;
+    getGitHubCommits(reply, commits);
+
+    ASSERT_EQ(commits.size(), 2u);
+    EXPECT_EQ(commits[0].sha, "c2");
+    EXPECT_EQ(commits[0].date, "2026-12-05T13:20:09Z");
+    EXPECT_EQ(commits[1].sha, "c1");
+}
+
 // --- JsonSnapshotStore ------------------------------------------------------
 
-RepoSnapshot makeSnapshot(const std::string& snapSha = sha)
+RepoSnapshot makeSnapshot(const std::string& snapSha = sha, bool fetchComplete = true)
 {
-    RepoSnapshot snapshot("owner/repo", snapSha, fetchDate, committerDate);
+    RepoSnapshot snapshot("owner/repo", snapSha, fetchDate, committerDate, fetchComplete);
     ConfigFileCollection configs;
     configs.addConfig({"AGENTS.md", ConfigType::Context, 42});
     configs.addConfig({".claude/skills/a/SKILL.md", ConfigType::Skill, 300});
     snapshot.setConfigFileCollection(std::move(configs));
-    snapshot.setCommits({{"AGENTS.md", "c2", "2026-12-05T13:20:09Z"},
-                        {".claude/skills/a/SKILL.md", "c1", "2026-11-30T12:00:00Z"}});
+
+    CommitCollection commits;
+    commits.setFileCommits("AGENTS.md", FileCommits{{{"c2", "2026-12-05T13:20:09Z"},
+                                                     {"c1", "2026-11-30T12:00:00Z"}}, true});
+    commits.setFileCommits(".claude/skills/a/SKILL.md", FileCommits{{}, true});   // no commits in the window
+    snapshot.setCommits(std::move(commits));
     return snapshot;
 }
 
@@ -126,6 +240,7 @@ TEST_F(JsonSnapshotStoreTest, SaveConfigsWritesDatesAndConfigFiles)
     const auto expected = nlohmann::json::parse(R"({
         "fetch_date": "1970-01-01T01:01:01Z",
         "committer_date": "1970-01-01T00:00:00Z",
+        "fetch_complete": true,
         "configs": [
             {"path": ".claude/skills/a/SKILL.md", "type": "Skill", "size": 300},
             {"path": "AGENTS.md", "type": "Context", "size": 42}
@@ -148,10 +263,13 @@ TEST_F(JsonSnapshotStoreTest, SaveCommitsWritesNextToConfigsWithoutTouchingThem)
     const auto expected = nlohmann::json::parse(R"({
         "fetch_date": "1970-01-01T01:01:01Z",
         "committer_date": "1970-01-01T00:00:00Z",
-        "commits": [
-            {"filename": "AGENTS.md", "sha": "c2", "date": "2026-12-05T13:20:09Z"},
-            {"filename": ".claude/skills/a/SKILL.md", "sha": "c1", "date": "2026-11-30T12:00:00Z"}
-        ]
+        "files": {
+            "AGENTS.md": {"complete": true, "commits": [
+                {"sha": "c2", "date": "2026-12-05T13:20:09Z"},
+                {"sha": "c1", "date": "2026-11-30T12:00:00Z"}
+            ]},
+            ".claude/skills/a/SKILL.md": {"complete": true, "commits": []}
+        }
     })");
     EXPECT_EQ(readJson(snapshotDir() / "commits.json"), expected);
 }
@@ -169,7 +287,7 @@ TEST_F(JsonSnapshotStoreTest, SavingAgainReplacesThePreviousFile)
     JsonSnapshotStore store(root);
     ASSERT_FALSE(store.saveConfigs(makeSnapshot()));   // 2 configs, longer file
 
-    RepoSnapshot smaller("owner/repo", sha, fetchDate, committerDate);
+    RepoSnapshot smaller("owner/repo", sha, fetchDate, committerDate, true);
     ConfigFileCollection one;
     one.addConfig({"CLAUDE.md", ConfigType::Context, 1});
     smaller.setConfigFileCollection(std::move(one));
@@ -225,6 +343,7 @@ TEST_F(JsonSnapshotStoreTest, LoadReturnsWhatWasSaved)
     EXPECT_EQ(loaded->getSha(), saved.getSha());
     EXPECT_EQ(loaded->getFetchDate(), saved.getFetchDate());
     EXPECT_EQ(loaded->getCommitterDate(), saved.getCommitterDate());
+    EXPECT_EQ(loaded->getFetchComplete(), saved.getFetchComplete());
 
     const auto& savedConfigs = saved.getConfigFiles().getConfigs();
     const auto& loadedConfigs = loaded->getConfigFiles().getConfigs();
@@ -236,13 +355,9 @@ TEST_F(JsonSnapshotStoreTest, LoadReturnsWhatWasSaved)
         EXPECT_EQ(l->getSize(), s->getSize());
     }
 
-    ASSERT_EQ(loaded->getCommits().size(), saved.getCommits().size());
-    for (size_t i = 0; i < saved.getCommits().size(); ++i)
-    {
-        EXPECT_EQ(loaded->getCommits()[i].filename, saved.getCommits()[i].filename);
-        EXPECT_EQ(loaded->getCommits()[i].sha, saved.getCommits()[i].sha);
-        EXPECT_EQ(loaded->getCommits()[i].date, saved.getCommits()[i].date);
-    }
+    // Comparing the JSON of both collections checks every file, flag and commit.
+    EXPECT_TRUE(loaded->hasCommits());
+    EXPECT_EQ(nlohmann::json(loaded->getCommits()), nlohmann::json(saved.getCommits()));
 }
 
 TEST_F(JsonSnapshotStoreTest, LoadWithoutCommitsFileHasNoCommits)
@@ -253,7 +368,84 @@ TEST_F(JsonSnapshotStoreTest, LoadWithoutCommitsFileHasNoCommits)
     const auto loaded = store.load("owner/repo", sha);
     ASSERT_TRUE(loaded.has_value());
     EXPECT_EQ(loaded->getConfigFiles().getConfigs().size(), 2u);
-    EXPECT_TRUE(loaded->getCommits().empty());
+    EXPECT_FALSE(loaded->hasCommits());
+    EXPECT_TRUE(loaded->getCommits().getFiles().empty());
+}
+
+// A commits.json with an empty list means "fetched, none found", which getcommits
+// must serve from the cache instead of asking GitHub again.
+TEST_F(JsonSnapshotStoreTest, LoadWithEmptyCommitsFileHasCommits)
+{
+    JsonSnapshotStore store(root);
+    RepoSnapshot snapshot = makeSnapshot();
+    snapshot.setCommits(CommitCollection());
+    ASSERT_FALSE(store.saveConfigs(snapshot));
+    ASSERT_FALSE(store.saveCommits(snapshot));
+
+    const auto loaded = store.load("owner/repo", sha);
+    ASSERT_TRUE(loaded.has_value());
+    EXPECT_TRUE(loaded->hasCommits());
+    EXPECT_TRUE(loaded->getCommits().getFiles().empty());
+}
+
+TEST_F(JsonSnapshotStoreTest, LoadKeepsEachFilesCompleteFlag)
+{
+    JsonSnapshotStore store(root);
+    RepoSnapshot snapshot = makeSnapshot();
+    CommitCollection commits;
+    commits.setFileCommits("AGENTS.md", FileCommits{{{"c1", "2026-11-30T12:00:00Z"}}, false});
+    commits.setFileCommits("CLAUDE.md", FileCommits{{}, true});
+    snapshot.setCommits(std::move(commits));
+    ASSERT_FALSE(store.saveConfigs(snapshot));
+    ASSERT_FALSE(store.saveCommits(snapshot));
+
+    const auto loaded = store.load("owner/repo", sha);
+    ASSERT_TRUE(loaded.has_value());
+    EXPECT_FALSE(loaded->getCommits().getFiles().at("AGENTS.md").complete);
+    EXPECT_TRUE(loaded->getCommits().getFiles().at("CLAUDE.md").complete);
+    EXPECT_FALSE(loaded->getCommits().isComplete());
+}
+
+// commits.json in the old format (one "commits" list with filenames) is rejected.
+TEST_F(JsonSnapshotStoreTest, LoadRejectsTheOldCommitsFormat)
+{
+    JsonSnapshotStore store(root);
+    ASSERT_FALSE(store.saveConfigs(makeSnapshot()));
+    ASSERT_TRUE(std::ofstream(snapshotDir() / "commits.json") << R"({
+        "fetch_date": "1970-01-01T01:01:01Z",
+        "committer_date": "1970-01-01T00:00:00Z",
+        "commits": [{"filename": "AGENTS.md", "sha": "c1", "date": "2026-11-30T12:00:00Z"}]
+    })");
+
+    EXPECT_FALSE(store.load("owner/repo", sha).has_value());
+}
+
+TEST_F(JsonSnapshotStoreTest, LoadKeepsAnIncompleteFlag)
+{
+    JsonSnapshotStore store(root);
+    ASSERT_FALSE(store.saveConfigs(makeSnapshot(sha, /*fetchComplete=*/false)));
+
+    const auto loaded = store.load("owner/repo", sha);
+    ASSERT_TRUE(loaded.has_value());
+    EXPECT_FALSE(loaded->getFetchComplete());
+}
+
+// Snapshots saved before the flag existed have no "fetch_complete". They load,
+// and count as incomplete so the next analysis fetches the tree again.
+TEST_F(JsonSnapshotStoreTest, LoadTreatsAMissingFlagAsIncomplete)
+{
+    fs::create_directories(snapshotDir());
+    ASSERT_TRUE(std::ofstream(snapshotDir() / "configs.json") << R"({
+        "fetch_date": "1970-01-01T01:01:01Z",
+        "committer_date": "1970-01-01T00:00:00Z",
+        "configs": [{"path": "AGENTS.md", "type": "Context", "size": 42}]
+    })");
+
+    JsonSnapshotStore store(root);
+    const auto loaded = store.load("owner/repo", sha);
+    ASSERT_TRUE(loaded.has_value());
+    EXPECT_FALSE(loaded->getFetchComplete());
+    EXPECT_EQ(loaded->getConfigFiles().getConfigs().size(), 1u);
 }
 
 TEST_F(JsonSnapshotStoreTest, LoadRejectsACorruptFile)

@@ -218,13 +218,13 @@ tuple<GitHubResponse,GitHubMetadata> getGitHubTree(std::string_view repo_string,
     return tuple(response, metadata);
 }
 
-GitHubResponse getGitHubCommits(const std::string& repo_string, const std::string& sha, std::vector<GitHubCommit>& commits)
+GitHubResponse getGitHubCommits(const std::string& repo_string, const std::string& sha,
+                                const std::string& path, std::vector<GitHubCommit>& commits)
 {
-    // TODO: this function needs to receive the file path
     Client client(GITHUB_API_PREFIX);
     initGitHubClient(client);
 
-    auto res = client.Get("/repos/" + repo_string + "/commits?path=" + std::string("CLAUDE.md") + "&sha=" + sha);
+    auto res = client.Get("/repos/" + repo_string + "/commits?path=" + path + "&sha=" + sha);
 
     GitHubResponse response;
     bool valid = isResponseValid(res, response);
@@ -232,7 +232,8 @@ GitHubResponse getGitHubCommits(const std::string& repo_string, const std::strin
     {
         if (!response.body.is_discarded() && response.body.is_array())
         {
-            getGitHubCommits(response.body, "CLAUDE.md", commits);
+            getGitHubCommits(response.body, commits);
+            response.complete = true; // for now, change when we have pagination
         }
         else
             response.error = "Invalid JSON!";
