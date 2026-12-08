@@ -7,8 +7,10 @@
 #include "../../agentlens_core/agent_configs/config_files.h"
 
 #include <cerrno>
+#include <cstdlib>    // mkstemp
 #include <filesystem>
 #include <fstream>
+#include <unistd.h>   // close
 
 namespace
 {
@@ -16,6 +18,7 @@ namespace
 
     const fs::path CONFIGS_FILENAME = "configs.json";
     const fs::path COMMITS_FILENAME = "commits.json";
+    const fs::path TEMP_SYNC_FOLDER = ".tmp";
 
     // Parses a JSON file whose top level is an object.
     // nullopt if the file can't be opened, isn't valid JSON, or isn't an object.
@@ -60,8 +63,8 @@ namespace
         if (!j)
             return std::nullopt;
 
-        if (fromIsoUtc(j->value("fetch_date", "")) != snap.getFetchDate() ||
-            fromIsoUtc(j->value("committer_date", "")) != snap.getCommitterDate())
+        // Require the committer dates to match
+        if (fromIsoUtc(j->value("committer_date", "")) != snap.getCommitterDate())
             return std::nullopt;
 
         const auto array = j->find("commits");
@@ -84,19 +87,39 @@ JsonSnapshotStore::JsonSnapshotStore(std::filesystem::path root) :
     m_root(std::move(root))
 {}
 
-std::error_code JsonSnapshotStore::jsonToFile(const std::string& filepath,
+std::error_code JsonSnapshotStore::jsonToFile(const std::filesystem::path& filepath,
                                               const std::string& contents)
 {
-    std::ofstream file(filepath);
+    std::error_code ec;
+    const fs::path tempDir = m_root / TEMP_SYNC_FOLDER;
+    fs::create_directories(tempDir, ec);
+    if (ec)
+        return ec;
+
+    std::string tempName = (tempDir / "snapshot-XXXXXX").string();
+    const int fd = ::mkstemp(tempName.data());
+    if (fd == -1)
+        return {errno, std::generic_category()};
+    ::close(fd);
+
+    const fs::path tempPath = tempName;
+
+    std::ofstream file(tempPath, std::ios::binary | std::ios::trunc);
     file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
     file.close();
 
     if (!file) 
     {
-        return {errno ? errno : EIO, std::generic_category()};
+        fs::remove(tempPath, ec);
+        return std::make_error_code(std::errc::io_error);
     }
 
-    return {};
+    // Replaces any existing file in one step: avoids write sync issues
+    std::error_code ec_remove;
+    fs::rename(tempPath, filepath, ec);
+    if (ec)
+        fs::remove(tempPath, ec_remove);
+    return ec;
 }
 
 std::error_code JsonSnapshotStore::saveConfigs(const RepoSnapshot& snap)
