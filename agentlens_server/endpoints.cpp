@@ -168,6 +168,17 @@ ApiResponse handleAnalyze(const std::string &repoName)
     if (auto error = fetchBranchHead(repoName, gitHubRepo))
         return *error;
 
+    JsonSnapshotStore store;
+    auto repoSnap = store.load(repoName, gitHubRepo.m_metadata.commitSha);
+    if (repoSnap.has_value())
+    {
+        json configs_json;
+        to_json(configs_json, repoSnap->getConfigFiles().getConfigs());
+        json analytics = analyticsJson(repoSnap->getConfigFiles());
+        return jsonResponse(200, analyzeReply(repoName, gitHubRepo.m_metadata.defaultBranch, true, // TODO: save this flag
+                                              std::move(configs_json), std::move(analytics)));
+    }
+
     const GitHubMetadata &metadata = gitHubRepo.m_metadata;
     const std::string &defaultBranch = metadata.defaultBranch;
 
@@ -215,6 +226,15 @@ ApiResponse handleGetCommits(const std::string& repoName)
         return *error;
 
     const GitHubMetadata &metadata = gitHubRepo.m_metadata;
+
+    // load commits if available
+    JsonSnapshotStore store;
+    auto repoSnap = store.load(repoName, gitHubRepo.m_metadata.commitSha);
+    if (repoSnap.has_value())
+    {
+        json reply = commitsReply(repoSnap->getCommits());
+        return jsonResponse(200, reply);
+    }
 
     // For each agent configuration file, get the list of commits between
     // today - 180 days and today.

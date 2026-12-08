@@ -184,6 +184,7 @@ void to_json(nlohmann::json& j, const RepoSnapshot& snap)
     j["name"] = snap.getName();
     j["sha"] = snap.getSha();
     j["fetch_date"] = toIsoUtc(snap.getFetchDate());
+    j["committer_date"] = toIsoUtc(snap.getCommitterDate());
     // This 'magically' works
     j["commits"] = snap.getCommits();
     j["config_files"] = snap.getConfigFiles().getConfigs();
