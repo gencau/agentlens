@@ -160,7 +160,7 @@ GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo)
     return response;
 }
 
-void getCommitSHA(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata)
+GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata)
 {
     Client client(GITHUB_API_PREFIX);
     initGitHubClient(client);
@@ -170,9 +170,28 @@ void getCommitSHA(std::string_view repo_string, std::string_view defaultBranch, 
     GitHubResponse response;
     bool valid = isResponseValid(res, response);
     if (valid)
-        metadata.commitSha = response.body["commit"]["sha"];
-    else
-        metadata.commitSha = "";
+    {
+        const nlohmann::json& body = response.body;
+        if (body.contains("commit") && body["commit"].contains("sha") && 
+            body["commit"]["sha"].is_string())
+        {
+            metadata.commitSha = body["commit"]["sha"].get<std::string>();
+
+            if (body.contains("commit") && body["commit"].contains("commit") && 
+                body["commit"]["commit"].contains("committer") && 
+                body["commit"]["commit"]["committer"].contains("date") &&
+                body["commit"]["commit"]["committer"]["date"].is_string())
+            {
+                metadata.committerDate = body["commit"]["commit"]["committer"]["date"];
+                response.responseStatus = 200;
+                return response;
+            }
+        }
+    }
+    response.error = "Unexpected branch reply";
+    metadata.commitSha = "";
+    metadata.committerDate = "";
+    return response;
 }
 
 tuple<GitHubResponse,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view commitSha)
@@ -201,6 +220,7 @@ tuple<GitHubResponse,GitHubMetadata> getGitHubTree(std::string_view repo_string,
 
 GitHubResponse getGitHubCommits(const std::string& repo_string, const std::string& sha, std::vector<GitHubCommit>& commits)
 {
+    // TODO: this function needs to receive the file path
     Client client(GITHUB_API_PREFIX);
     initGitHubClient(client);
 
@@ -212,7 +232,7 @@ GitHubResponse getGitHubCommits(const std::string& repo_string, const std::strin
     {
         if (!response.body.is_discarded() && response.body.is_array())
         {
-            getGitHubCommits(response.body, commits);
+            getGitHubCommits(response.body, "CLAUDE.md", commits);
         }
         else
             response.error = "Invalid JSON!";

@@ -9,7 +9,7 @@ set(HTTPLIB_REQUIRE_OPENSSL ON CACHE BOOL "" FORCE)
 set(snapshot_sources
     github/commit.cpp
     snapshot/repo_snapshot.cpp
-    snapshot/writer.cpp)
+    snapshot/store.cpp)
 
 add_executable(agentlens_server 
                 main.cpp

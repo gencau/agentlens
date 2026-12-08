@@ -5,11 +5,16 @@
 #include "../agentlens_core/json/parser.h"
 #include "github/request.h"
 #include "github/commit.h"
+#include "snapshot/repo_snapshot.h"
+#include "snapshot/store.h"
 #include "logging/logging.h"
+#include "../utils/time_utils.h"
 
 #include <filesystem>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <vector>
+#include <chrono>
 
 using nlohmann::json;
 
@@ -24,6 +29,111 @@ namespace
                          const std::filesystem::path &path)
     {
         return "https://github.com/" + repoName + "/blob/" + ref + "/" + path.string();
+    }
+
+    // {"Context": {...}, "Skill": {...}} from a per-type stats map.
+    template <typename Stats>
+    json byTypeJson(const std::map<ConfigType, Stats> &statsByType)
+    {
+        json j = json::object();
+        for (const auto &[type, stats] : statsByType)
+            j[toString(type)] = stats;
+        return j;
+    }
+
+    // Overall and per-type analytics for the "analytics" part of the reply.
+    json analyticsJson(const ConfigFileCollection &collection)
+    {
+        const Structural structure(collection);
+        return {
+            {"size", structure.getSizeStats()},
+            {"location", structure.getLocationStats()},
+            {"size_by_type", byTypeJson(structure.getSizeByType())},
+            {"location_by_type", byTypeJson(structure.getLocationByType())},
+        };
+    }
+
+    // Fills repo with the repository's metadata and its default branch's head
+    // commit (sha and committer date). Returns the error reply if a request
+    // fails, nullopt on success.
+    std::optional<ApiResponse> fetchBranchHead(const std::string &repoName, GitHubRepo &repo)
+    {
+        GitHubResponse response = getGitHubRepo(repoName, repo);
+        if (response.responseStatus != 200)
+            return errorResponse(response.responseStatus, response.error);
+
+        GitHubMetadata &metadata = repo.m_metadata;
+        response = getBranchHead(repo.m_repoName, metadata.defaultBranch, metadata);
+        if (response.responseStatus != 200)
+            return errorResponse(response.responseStatus, response.error);
+
+        return std::nullopt;
+    }
+
+    // A snapshot of the branch head, fetched now. nullopt (and logged) if
+    // GitHub's committer date can't be read.
+    std::optional<RepoSnapshot> newSnapshot(const std::string &repoName, const GitHubMetadata &metadata)
+    {
+        const auto committerDate = fromIsoUtc(metadata.committerDate);
+        if (!committerDate)
+        {
+            logLine("not saving snapshot of " + repoName + ": unreadable committer date '" +
+                    metadata.committerDate + "'");
+            return std::nullopt;
+        }
+        return RepoSnapshot(repoName, metadata.commitSha, std::chrono::system_clock::now(), *committerDate);
+    }
+
+    // The two save functions cache results on disk. Failures are logged rather
+    // than returned: the GitHub requests succeeded, so the user still gets results.
+    void saveConfigSnapshot(const std::string &repoName, const GitHubMetadata &metadata,
+                            ConfigFileCollection collection)
+    {
+        auto snap = newSnapshot(repoName, metadata);
+        if (!snap)
+            return;
+        snap->setConfigFileCollection(std::move(collection));
+
+        // TODO: deal with directory that already exists
+        JsonSnapshotStore store;
+        if (const std::error_code ec = store.saveConfigs(*snap))
+            logLine("could not save config snapshot of " + repoName + ": " + ec.message());
+    }
+
+    void saveCommitsSnapshot(const std::string &repoName, const GitHubMetadata &metadata,
+                             std::vector<GitHubCommit> commits)
+    {
+        auto snap = newSnapshot(repoName, metadata);
+        if (!snap)
+            return;
+        snap->setCommits(std::move(commits));
+
+        // TODO: Check that directory exists here
+        JsonSnapshotStore store;
+        if (const std::error_code ec = store.saveCommits(*snap))
+            logLine("could not save commits snapshot of " + repoName + ": " + ec.message());
+    }
+
+    json analyzeReply(const std::string &repoName, const std::string &branch, bool complete,
+                      std::vector<json> files, json analytics)
+    {
+        json reply;
+        reply["repository"] = repoName;
+        reply["branch"] = branch;
+        reply["complete"] = complete;
+        reply["count"] = files.size();
+        reply["files"] = std::move(files);
+        reply["analytics"] = std::move(analytics);
+        return reply;
+    }
+
+    // {"commits": {"<sha>": "<date>", ...}}
+    json commitsReply(const std::vector<GitHubCommit> &commits)
+    {
+        json bySha = json::object();
+        for (const auto &commit : commits)
+            bySha[commit.sha] = commit.date;
+        return {{"commits", std::move(bySha)}};
     }
 } // namespace
 
@@ -55,13 +165,11 @@ ApiResponse handleRepos(const std::string &owner)
 ApiResponse handleAnalyze(const std::string &repoName)
 {
     GitHubRepo gitHubRepo;
-    GitHubResponse repoResponse = getGitHubRepo(repoName, gitHubRepo);
-    if (repoResponse.responseStatus != 200)
-        return errorResponse(repoResponse.responseStatus, repoResponse.error);
+    if (auto error = fetchBranchHead(repoName, gitHubRepo))
+        return *error;
 
-    GitHubMetadata metadata = gitHubRepo.m_metadata;
-    const std::string defaultBranch = metadata.defaultBranch;
-    getCommitSHA(gitHubRepo.m_repoName, defaultBranch, metadata);
+    const GitHubMetadata &metadata = gitHubRepo.m_metadata;
+    const std::string &defaultBranch = metadata.defaultBranch;
 
     auto [treeResponse, treeMetadata] = getGitHubTree(gitHubRepo.m_repoName, metadata.commitSha);
     if (treeResponse.responseStatus != 200)
@@ -91,56 +199,22 @@ ApiResponse handleAnalyze(const std::string &repoName)
         agentConfigs.push_back(std::move(entry));
         collection.addConfig(cfgFile);
     }
-    /// Build analytics
-    Structural str(collection);
-    json sizeStats;
-    json locationStats;
-    to_json(sizeStats, str.getSizeStats());
-    to_json(locationStats, str.getLocationStats());
 
-    // By-type analytics
-    json sizeStatsByType;
-    json locationStatsByType;
-    const std::map<ConfigType, SizeStats>& sizesByType = str.getSizeByType();
-    const std::map<ConfigType, LocationStats>& locationByType = str.getLocationByType();
-    for (const auto &[type, stats] : sizesByType)
-    {
-        json typeStats;
-        to_json(typeStats, stats);
-        sizeStatsByType[toString(type)] = typeStats;
-    }
-    for (const auto &[type, stats] : locationByType)
-    {
-        json typeStats;
-        to_json(typeStats, stats);
-        locationStatsByType[toString(type)] = typeStats;
-    }
+    // Analytics first: saving the snapshot takes the collection.
+    json analytics = analyticsJson(collection);
+    saveConfigSnapshot(repoName, metadata, std::move(collection));
 
-    json reply;
-    reply["repository"] = repoName;
-    reply["branch"] = defaultBranch;
-    reply["complete"] = treeResponse.complete;
-    reply["count"] = agentConfigs.size();
-    reply["files"] = agentConfigs;
-
-    // Add analytics, global and by configuration type
-    reply["analytics"]["size"] = sizeStats;
-    reply["analytics"]["location"] = locationStats;
-    reply["analytics"]["size_by_type"] = sizeStatsByType;
-    reply["analytics"]["location_by_type"] = locationStatsByType;
-    return jsonResponse(200, reply);
+    return jsonResponse(200, analyzeReply(repoName, defaultBranch, treeResponse.complete,
+                                          std::move(agentConfigs), std::move(analytics)));
 }
 
 ApiResponse handleGetCommits(const std::string& repoName)
 {
     GitHubRepo gitHubRepo;
-    GitHubResponse repoResponse = getGitHubRepo(repoName, gitHubRepo);
-    if (repoResponse.responseStatus != 200)
-        return errorResponse(repoResponse.responseStatus, repoResponse.error);
+    if (auto error = fetchBranchHead(repoName, gitHubRepo))
+        return *error;
 
-    GitHubMetadata metadata = gitHubRepo.m_metadata;
-    const std::string defaultBranch = metadata.defaultBranch;
-    getCommitSHA(gitHubRepo.m_repoName, defaultBranch, metadata);
+    const GitHubMetadata &metadata = gitHubRepo.m_metadata;
 
     // For each agent configuration file, get the list of commits between
     // today - 180 days and today.
@@ -149,14 +223,10 @@ ApiResponse handleGetCommits(const std::string& repoName)
     if (response.responseStatus != 200)
         return errorResponse(response.responseStatus, "Could not get commits for repository " +
                                                       repoName + ": " + response.error);
-    json jcommits;
 
-    for (const auto &commit : commits)
-    {
-        jcommits[commit.sha] = commit.date;
-    }
+    // Reply first: saving the snapshot takes the commits.
+    json reply = commitsReply(commits);
+    saveCommitsSnapshot(repoName, metadata, std::move(commits));
 
-    json reply;
-    reply["commits"] = jcommits;
     return jsonResponse(200, reply);
 }

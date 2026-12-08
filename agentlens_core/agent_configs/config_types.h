@@ -31,5 +31,14 @@ constexpr std::string_view toString(ConfigType t) {
     return "Unknown";
 }
 
+constexpr std::optional<ConfigType> configTypeFromString(std::string_view t)
+{
+    for (ConfigType type : {ConfigType::Context, ConfigType::Command, ConfigType::Subagent, ConfigType::Skill,
+                            ConfigType::Settings, ConfigType::Hook, ConfigType::Rule, ConfigType::MCP})
+        if (toString(type) == t)
+            return type;
+    return std::nullopt;
+}
+
 std::optional<ConfigType> classifyConfig(
     const std::filesystem::path& path);

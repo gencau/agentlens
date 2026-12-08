@@ -40,3 +40,26 @@ void to_json(nlohmann::json& j, const ConfigFile& f)
         {"size", f.getSize()}
     };
 }
+
+std::optional<ConfigFileCollection> from_json(const nlohmann::json& j)
+{
+    if (!j.is_array())
+        return std::nullopt;
+
+    ConfigFileCollection collection;
+    for (const auto& entry : j)
+    {
+        if (!entry.is_object() ||
+            !entry.contains("path") || !entry["path"].is_string() ||
+            !entry.contains("type") || !entry["type"].is_string() ||
+            !entry.contains("size") || !entry["size"].is_number_unsigned()) 
+            return std::nullopt;
+
+        auto type = configTypeFromString(entry["type"].get<std::string>());
+        if (!type)
+            return std::nullopt;
+
+        collection.addConfig({entry["path"].get<std::string>(), *type, entry["size"].get<std::uintmax_t>()});
+    }
+    return collection;
+}

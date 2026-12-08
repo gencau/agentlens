@@ -83,6 +83,7 @@ int main()
                 if (repoName.find('/') == std::string::npos)
                     return send(res, errorResponse(400, "invalid 'repo' param"));
 
+                // TODO: Save the repository snapshot
                 send(res, handleAnalyze(repoName));
             });
 
@@ -96,6 +97,8 @@ int main()
                 if (repoName.find('/') == std::string::npos)
                     return send(res, errorResponse(400, "invalid 'repo' param"));
 
+
+                // TODO: save the commits with the repository snapshot
                 send(res, handleGetCommits(repoName));
             });
 
