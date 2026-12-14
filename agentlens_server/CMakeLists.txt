@@ -13,7 +13,8 @@ set(snapshot_sources
 
 add_executable(agentlens_server 
                 main.cpp
-                endpoints.cpp
+                core/endpoints.cpp
+                core/analyze.cpp
                 github/request.cpp
                 ${snapshot_sources}
                 logging/logging.cpp)

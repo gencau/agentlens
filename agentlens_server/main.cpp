@@ -2,8 +2,7 @@
 #include <iostream>
 #include <string>
 
-#include "endpoints.h"
-#include "github/commit.h"
+#include "core/endpoints.h"
 #include "logging/logging.h"
 
 using namespace httplib;

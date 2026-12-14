@@ -1,13 +1,14 @@
 #include "endpoints.h"
+#include "analyze.h"
 
 #include "../agentlens_core/agent_configs/config_files.h"
 #include "../agentlens_core/analytics/structure.h"
 #include "../agentlens_core/json/parser.h"
-#include "github/request.h"
-#include "github/commit.h"
-#include "snapshot/repo_snapshot.h"
-#include "snapshot/store.h"
-#include "logging/logging.h"
+#include "../github/request.h"
+#include "../github/commit.h"
+#include "../snapshot/repo_snapshot.h"
+#include "../snapshot/store.h"
+#include "../logging/logging.h"
 #include "../utils/time_utils.h"
 
 #include <filesystem>
@@ -170,64 +171,45 @@ ApiResponse handleAnalyze(const std::string &repoName)
     if (auto error = fetchBranchHead(repoName, gitHubRepo))
         return *error;
 
+    const GitHubMetadata &metadata = gitHubRepo.m_metadata;
+
     JsonSnapshotStore store;
-    auto repoSnap = store.load(repoName, gitHubRepo.m_metadata.commitSha);
-    logLine("snapshot cache " + std::string(repoSnap ? "hit" : "miss") + " for " + repoName + "@" + gitHubRepo.m_metadata.commitSha);
+    auto repoSnap = store.load(repoName, metadata.commitSha);
+    logLine("snapshot cache " + std::string(repoSnap ? "hit" : "miss") + " for " + repoName + "@" + metadata.commitSha);
+
+    ConfigFileCollection collection;
+    bool complete = false;
 
     if (repoSnap.has_value())
     {
-        json::array_t configs_json;
-        for (const auto& config : repoSnap->getConfigFiles().getConfigs())
-        {
-            json configf;
-            to_json(configf, config);
-            configf["link"] = fileLink(repoName, gitHubRepo.m_metadata.commitSha,
-                                       config.getPath());
-            configs_json.push_back(std::move(configf));
-        }
-        json analytics = analyticsJson(repoSnap->getConfigFiles());
-        return jsonResponse(200, analyzeReply(repoName, gitHubRepo.m_metadata.defaultBranch, repoSnap->getFetchComplete(),
-                                              std::move(configs_json), std::move(analytics)));
+        // Snapshot exists, use it. getConfigFiles() is const, so this copies.
+        collection = repoSnap->getConfigFiles();
+        complete = repoSnap->getFetchComplete();
     }
-
-    const GitHubMetadata &metadata = gitHubRepo.m_metadata;
-    const std::string &defaultBranch = metadata.defaultBranch;
-
-    auto [treeResponse, treeMetadata] = getGitHubTree(gitHubRepo.m_repoName, metadata.commitSha);
-    if (treeResponse.responseStatus != 200)
-        return errorResponse(treeResponse.responseStatus, "Could not get tree for repository " +
-                                                          repoName + ": " + treeResponse.error);
-
-    // Permalinks to this exact commit when we have its SHA, otherwise to the branch.
-    const std::string ref = treeMetadata.commitSha.empty() ? defaultBranch : treeMetadata.commitSha;
-
-    std::vector<json> agentConfigs;
-    ConfigFileCollection collection;
-    for (const auto &file : parseFilesFromJson(treeResponse.body))
+    else
     {
-        auto type = classifyConfig(file.path);
-        if (!type)
-            continue;
+        // No snapshot: fetch the tree from GitHub, then cache it.
+        auto [treeResponse, analyzedRepo] = getRepoSnapshot(repoName, metadata.commitSha);
+        if (treeResponse.responseStatus != 200 || !analyzedRepo)
+            return errorResponse(treeResponse.responseStatus, treeResponse.error);
 
-        if (!file.optSize)
-        {
-            logLine("skipping " + file.path.string() + " in " + repoName + ": no size in tree");
-            continue;
-        }
-
-        ConfigFile cfgFile(file.path, *type, *file.optSize);
-        json entry = cfgFile;
-        entry["link"] = fileLink(repoName, ref, file.path);
-        agentConfigs.push_back(std::move(entry));
-        collection.addConfig(cfgFile);
+        collection = std::move(analyzedRepo->m_collection);
+        complete = treeResponse.complete;
+        saveConfigSnapshot(repoName, metadata, collection, complete);   // takes a copy
     }
 
-    // Analytics first: saving the snapshot takes the collection.
+    json::array_t configs_json;
+    for (const auto &config : collection.getConfigs())
+    {
+        json configf;
+        to_json(configf, config);
+        configf["link"] = fileLink(repoName, metadata.commitSha, config.getPath());
+        configs_json.push_back(std::move(configf));
+    }
     json analytics = analyticsJson(collection);
-    saveConfigSnapshot(repoName, metadata, std::move(collection), treeResponse.complete);
 
-    return jsonResponse(200, analyzeReply(repoName, defaultBranch, treeResponse.complete,
-                                          std::move(agentConfigs), std::move(analytics)));
+    return jsonResponse(200, analyzeReply(repoName, metadata.defaultBranch, complete,
+                                          std::move(configs_json), std::move(analytics)));
 }
 
 ApiResponse handleGetCommits(const std::string& repoName)
