@@ -8,11 +8,11 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 
+// The config files found in a repo's tree.
 struct AnalyzedRepo
 {
-    std::string m_repoName;
-    std::string m_commitSha;
     ConfigFileCollection m_collection;
+    bool m_complete = false;   // false if GitHub truncated the tree
 };
 
 std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getRepoSnapshot(const std::string& repoName, const std::string& commitSha);

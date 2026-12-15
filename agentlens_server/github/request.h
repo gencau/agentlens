@@ -9,7 +9,6 @@ struct GitHubCommit;
 
 struct GitHubResponse
 {
-    bool complete = false;
     int responseStatus = 200;
     std::string error = "";
     nlohmann::json body;
@@ -31,9 +30,15 @@ struct GitHubRepo
     GitHubMetadata m_metadata;
 };
 
+struct GitHubRepos
+{
+    bool m_complete = false;
+    std::vector<std::string> m_repos;
+};
+
 extern GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo);
-extern std::tuple<GitHubResponse,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view default_branch);
-extern std::tuple<std::vector<std::string>, GitHubResponse> getReposForOwner(const std::string& owner);
+extern std::tuple<GitHubResponse, bool> getGitHubTree(std::string_view repo_string, std::string_view commitSha);
+extern std::tuple<GitHubResponse, std::optional<GitHubRepos>> getReposForOwner(const std::string& owner);
 extern GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata);
-extern GitHubResponse getGitHubCommits(const std::string& repo_string, const std::string& sha,
-                                       const std::string& path, std::vector<GitHubCommit>& commits);
+extern std::tuple<GitHubResponse,bool> getGitHubCommits(const std::string& repo_string, const std::string& sha,
+                                                        const std::string& path, std::vector<GitHubCommit>& commits);

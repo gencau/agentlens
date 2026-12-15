@@ -154,14 +154,14 @@ ApiResponse handleHealth()
 
 ApiResponse handleRepos(const std::string &owner)
 {
-    auto [repos, metadata] = getReposForOwner(owner);
-    if (metadata.responseStatus != 200)
-        return errorResponse(metadata.responseStatus, metadata.error);
+    auto [response, repos] = getReposForOwner(owner);
+    if (response.responseStatus != 200 || !repos)
+        return errorResponse(response.responseStatus, response.error);
 
     json reply;
     reply["owner"] = owner;
-    reply["complete"] = metadata.complete;
-    reply["repos"] = repos;
+    reply["complete"] = repos->m_complete;
+    reply["repos"] = repos->m_repos;
     return jsonResponse(200, reply);
 }
 
@@ -194,7 +194,7 @@ ApiResponse handleAnalyze(const std::string &repoName)
             return errorResponse(treeResponse.responseStatus, treeResponse.error);
 
         collection = std::move(analyzedRepo->m_collection);
-        complete = treeResponse.complete;
+        complete = analyzedRepo->m_complete;
         saveConfigSnapshot(repoName, metadata, collection, complete);   // takes a copy
     }
 
@@ -234,11 +234,11 @@ ApiResponse handleGetCommits(const std::string& repoName)
     // TODO: loop over the snapshot's config files instead of a single path.
     const std::string path = "CLAUDE.md";
     FileCommits fileCommits;
-    GitHubResponse response = getGitHubCommits(repoName, metadata.commitSha, path, fileCommits.commits);
+    auto [response, complete] = getGitHubCommits(repoName, metadata.commitSha, path, fileCommits.commits);
     if (response.responseStatus != 200)
         return errorResponse(response.responseStatus, "Could not get commits for repository " +
                                                       repoName + ": " + response.error);
-    fileCommits.complete = response.complete;
+    fileCommits.complete = complete;
 
     CommitCollection commits;
     commits.setFileCommits(path, fileCommits);

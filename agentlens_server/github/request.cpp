@@ -17,33 +17,34 @@ static constexpr int REPOS_PER_PAGE = 100;
 // Max owner characters
 static constexpr int MAX_OWNER_CHARS = 39;
 
-static bool isResponseValid(const Result& res, GitHubResponse& metadata)
+static bool isResponseValid(const Result& res, GitHubResponse& response)
 {
     if (!res)
     {
-        metadata.error = "GitHub request failed: " + httplib::to_string(res.error());
-        metadata.responseStatus = 502;
+        response.error = "GitHub request failed: " + httplib::to_string(res.error());
+        response.responseStatus = 502;
         return false;
     }
 
-    metadata.responseStatus = res->status;
-    if (metadata.responseStatus != 200)
+    response.responseStatus = res->status;
+    if (response.responseStatus != 200)
     {
         // Detect rate limits
-        if ((metadata.responseStatus == 403 || metadata.responseStatus == 429) &&
+        if ((response.responseStatus == 403 || response.responseStatus == 429) &&
             res->get_header_value("x-ratelimit-remaining") == "0")
-            metadata.error = "GitHub rate limit reached";
+            response.error = "GitHub rate limit reached";
         else
         {
-            metadata.error = "GitHub returned HTTP " + std::to_string(metadata.responseStatus);
+            response.error = "GitHub returned HTTP " + std::to_string(response.responseStatus);
         }
         return false;
     }
 
-    metadata.body = json::parse(res->body, nullptr, /*allow_exceptions=*/false);
-    if (metadata.body.is_discarded())
+    response.body = json::parse(res->body, nullptr, /*allow_exceptions=*/false);
+    if (response.body.is_discarded())
     {
-        metadata.error = "GitHub returned invalid JSON";
+        response.error = "GitHub returned invalid JSON";
+        response.responseStatus = 502;
         return false;
     }
 
@@ -81,21 +82,21 @@ static bool isValidOwnerName(const std::string& owner)
     return true;
 }
 
-tuple<vector<std::string>, GitHubResponse> getReposForOwner(const std::string& owner)
+tuple<GitHubResponse, optional<GitHubRepos>> getReposForOwner(const std::string& owner)
 {
-    vector<std::string> repos;
-    GitHubResponse metadata;
-    metadata.complete = true;
+    GitHubResponse response;
+    GitHubRepos repos;
 
     if (!isValidOwnerName(owner))
     {
-        metadata.responseStatus = 400;
-        metadata.error = "Invalid owner name!";
-        return tuple(repos, metadata);
+        response.responseStatus = 400;
+        response.error = "Invalid owner name!";
+        return {response, std::nullopt};
     }
 
     Client client(GITHUB_API_PREFIX);
     initGitHubClient(client);
+    repos.m_complete = true;
 
     for (int page = 1; page <= MAX_REPO_PAGES; ++page)
     {
@@ -103,27 +104,27 @@ tuple<vector<std::string>, GitHubResponse> getReposForOwner(const std::string& o
         auto res = client.Get("/users/" + owner + "/repos?sort=pushed&per_page=" +
                               std::to_string(REPOS_PER_PAGE) + "&page=" + std::to_string(page));
 
-        if (!isResponseValid(res, metadata))
+        if (!isResponseValid(res, response))
         {
+            repos.m_complete = false;
             // A failure on a later page still leaves the earlier pages usable.
-            if (repos.empty())
-                return tuple(repos, metadata);
-            metadata.complete = false;
+            if (repos.m_repos.empty())
+                return {response, std::nullopt};
             break;
         }
 
-        if (!metadata.body.is_array())
+        if (!response.body.is_array())
         {
             // expecting an array here
-            metadata.responseStatus = 502;
-            metadata.error = "GitHub returned an unexpected response";
-            return tuple(repos, metadata);
+            response.responseStatus = 502;
+            response.error = "GitHub returned an unexpected response";
+            return {response, std::nullopt};
         }
 
-        for (const auto& repo : metadata.body)
+        for (const auto& repo : response.body)
         {
             if (repo.contains("name") && repo["name"].is_string())
-                repos.push_back(repo["name"].get<std::string>());
+                repos.m_repos.push_back(repo["name"].get<std::string>());
         }
 
         // GitHub adds a Link header with rel="next" while more pages exist.
@@ -133,13 +134,13 @@ tuple<vector<std::string>, GitHubResponse> getReposForOwner(const std::string& o
 
         if (page == MAX_REPO_PAGES)
             // stopped early: the owner has more repos than we fetched
-            metadata.complete = false; 
+            repos.m_complete = false; 
     }
 
-    metadata.responseStatus = 200;
+    response.responseStatus = 200;
     // raw pages are not needed by callers
-    metadata.body = nullptr; 
-    return tuple(repos, metadata);
+    response.body = nullptr; 
+    return {response, repos};
 }
 
 GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo)
@@ -194,7 +195,7 @@ GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defa
     return response;
 }
 
-tuple<GitHubResponse,GitHubMetadata> getGitHubTree(std::string_view repo_string, std::string_view commitSha)
+tuple<GitHubResponse, bool> getGitHubTree(std::string_view repo_string, std::string_view commitSha)
 {
     // Create httplib https client
     Client client(GITHUB_API_PREFIX);
@@ -203,23 +204,17 @@ tuple<GitHubResponse,GitHubMetadata> getGitHubTree(std::string_view repo_string,
     auto res = client.Get("/repos/" + std::string(repo_string) + "/git/trees/" + std::string(commitSha) + "?recursive=1");
 
     GitHubResponse response;
-    GitHubMetadata metadata;
+    bool complete = true;
     bool valid = isResponseValid(res, response);
     if (valid)
     {
-        if (!response.body.is_discarded())
-        {
-            response.complete = response.body["truncated"] == false;
-            metadata.commitSha = commitSha;
-        }
-        else
-            response.error = "Invalid JSON!";
+        complete = response.body["truncated"] == false;
     }
-    return tuple(response, metadata);
+    return {response, complete};
 }
 
-GitHubResponse getGitHubCommits(const std::string& repo_string, const std::string& sha,
-                                const std::string& path, std::vector<GitHubCommit>& commits)
+std::tuple<GitHubResponse,bool> getGitHubCommits(const std::string& repo_string, const std::string& sha,
+                                                 const std::string& path, std::vector<GitHubCommit>& commits)
 {
     Client client(GITHUB_API_PREFIX);
     initGitHubClient(client);
@@ -227,16 +222,20 @@ GitHubResponse getGitHubCommits(const std::string& repo_string, const std::strin
     auto res = client.Get("/repos/" + repo_string + "/commits?path=" + path + "&sha=" + sha);
 
     GitHubResponse response;
+    bool complete = false;
     bool valid = isResponseValid(res, response);
     if (valid)
     {
-        if (!response.body.is_discarded() && response.body.is_array())
+        if (response.body.is_array())
         {
             getGitHubCommits(response.body, commits);
-            response.complete = true; // for now, change when we have pagination
+            complete = true; // for now, change when we have pagination
         }
         else
+        {
+            response.responseStatus = 502;
             response.error = "Invalid JSON!";
+        }
     }
-    return response;
+    return {response, complete};
 }

@@ -10,7 +10,7 @@ using nlohmann::json;
 
 std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getRepoSnapshot(const std::string& repoName, const std::string& commitSha)
 {
-    auto [treeResponse, treeMetadata] = getGitHubTree(repoName, commitSha);
+    auto [treeResponse, complete] = getGitHubTree(repoName, commitSha);
     if (treeResponse.responseStatus != 200)
     {
         // Error response, no JSON files returned
@@ -33,5 +33,5 @@ std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getRepoSnapshot(const st
         ConfigFile cfgFile(file.path, *type, *file.optSize);
         collection.addConfig(cfgFile);
     }
-    return {treeResponse, AnalyzedRepo{repoName, commitSha, collection}};
+    return {treeResponse, AnalyzedRepo{collection, complete}};
 }
