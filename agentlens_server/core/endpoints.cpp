@@ -189,7 +189,7 @@ ApiResponse handleAnalyze(const std::string &repoName)
     else
     {
         // No snapshot: fetch the tree from GitHub, then cache it.
-        auto [treeResponse, analyzedRepo] = getRepoSnapshot(repoName, metadata.commitSha);
+        auto [treeResponse, analyzedRepo] = getAnalyzedRepo(repoName, metadata.commitSha);
         if (treeResponse.responseStatus != 200 || !analyzedRepo)
             return errorResponse(treeResponse.responseStatus, treeResponse.error);
 

@@ -15,4 +15,4 @@ struct AnalyzedRepo
     bool m_complete = false;   // false if GitHub truncated the tree
 };
 
-std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getRepoSnapshot(const std::string& repoName, const std::string& commitSha);
+std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getAnalyzedRepo(const std::string& repoName, const std::string& commitSha);
