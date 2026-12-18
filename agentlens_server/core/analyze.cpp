@@ -11,7 +11,7 @@ using nlohmann::json;
 std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getAnalyzedRepo(const std::string& repoName, const std::string& commitSha)
 {
     auto [treeResponse, complete] = getGitHubTree(repoName, commitSha);
-    if (treeResponse.responseStatus != 200)
+    if (!treeResponse.ok())
     {
         // Error response, no JSON files returned
         return {treeResponse, std::nullopt};

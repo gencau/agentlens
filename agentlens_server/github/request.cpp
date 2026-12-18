@@ -89,9 +89,7 @@ tuple<GitHubResponse, optional<GitHubRepos>> getReposForOwner(const std::string&
 
     if (!isValidOwnerName(owner))
     {
-        response.responseStatus = 400;
-        response.error = "Invalid owner name!";
-        return {response, std::nullopt};
+        return {GitHubResponse::failure(400, "Invalid owner name!"), std::nullopt};
     }
 
     Client client(GITHUB_API_PREFIX);
@@ -116,9 +114,7 @@ tuple<GitHubResponse, optional<GitHubRepos>> getReposForOwner(const std::string&
         if (!response.body.is_array())
         {
             // expecting an array here
-            response.responseStatus = 502;
-            response.error = "GitHub returned an unexpected response";
-            return {response, std::nullopt};
+            return {GitHubResponse::failure(502, "GitHub returned an unexpected response"), std::nullopt};
         }
 
         for (const auto& repo : response.body)
@@ -154,7 +150,12 @@ GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo)
     bool valid = isResponseValid(res, response);
     GitHubMetadata metadata;
     if (valid)
-        metadata.defaultBranch = response.body["default_branch"];
+    {
+        if (response.body.contains("default_branch"))
+            metadata.defaultBranch = response.body["default_branch"];
+        else
+            return GitHubResponse::failure(502, "No default_branch in JSON response.");
+    }
 
     repo.m_repoName = std::string(repo_string);
     repo.m_metadata = metadata;
@@ -169,30 +170,29 @@ GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defa
     auto res = client.Get("/repos/" + std::string(repo_string) + "/branches/" + std::string(defaultBranch));
 
     GitHubResponse response;
-    bool valid = isResponseValid(res, response);
-    if (valid)
-    {
-        const nlohmann::json& body = response.body;
-        if (body.contains("commit") && body["commit"].contains("sha") && 
-            body["commit"]["sha"].is_string())
-        {
-            metadata.commitSha = body["commit"]["sha"].get<std::string>();
-
-            if (body.contains("commit") && body["commit"].contains("commit") && 
-                body["commit"]["commit"].contains("committer") && 
-                body["commit"]["commit"]["committer"].contains("date") &&
-                body["commit"]["commit"]["committer"]["date"].is_string())
-            {
-                metadata.committerDate = body["commit"]["commit"]["committer"]["date"];
-                response.responseStatus = 200;
-                return response;
-            }
-        }
-    }
-    response.error = "Unexpected branch reply";
     metadata.commitSha = "";
     metadata.committerDate = "";
-    return response;
+    
+    if (!isResponseValid(res, response))
+        return response;
+
+    const nlohmann::json& body = response.body;
+    if (body.contains("commit") && body["commit"].contains("sha") && 
+        body["commit"]["sha"].is_string())
+    {
+        metadata.commitSha = body["commit"]["sha"].get<std::string>();
+
+        if (body.contains("commit") && body["commit"].contains("commit") && 
+            body["commit"]["commit"].contains("committer") && 
+            body["commit"]["commit"]["committer"].contains("date") &&
+            body["commit"]["commit"]["committer"]["date"].is_string())
+        {
+            metadata.committerDate = body["commit"]["commit"]["committer"]["date"];
+            response.responseStatus = 200;
+            return response;
+        }
+    }
+    return GitHubResponse::failure(502, "No commit SHA present in the response.");
 }
 
 tuple<GitHubResponse, bool> getGitHubTree(std::string_view repo_string, std::string_view commitSha)
@@ -233,8 +233,7 @@ std::tuple<GitHubResponse,bool> getGitHubCommits(const std::string& repo_string,
         }
         else
         {
-            response.responseStatus = 502;
-            response.error = "Invalid JSON!";
+            return {GitHubResponse::failure(502, "GitHub returned an invalid response."), complete};
         }
     }
     return {response, complete};

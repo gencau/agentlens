@@ -60,12 +60,12 @@ namespace
     std::optional<ApiResponse> fetchBranchHead(const std::string &repoName, GitHubRepo &repo)
     {
         GitHubResponse response = getGitHubRepo(repoName, repo);
-        if (response.responseStatus != 200)
+        if (!response.ok())
             return errorResponse(response.responseStatus, response.error);
 
         GitHubMetadata &metadata = repo.m_metadata;
         response = getBranchHead(repo.m_repoName, metadata.defaultBranch, metadata);
-        if (response.responseStatus != 200)
+        if (!response.ok())
             return errorResponse(response.responseStatus, response.error);
 
         return std::nullopt;
@@ -155,7 +155,7 @@ ApiResponse handleHealth()
 ApiResponse handleRepos(const std::string &owner)
 {
     auto [response, repos] = getReposForOwner(owner);
-    if (response.responseStatus != 200 || !repos)
+    if (!response.ok() || !repos)
         return errorResponse(response.responseStatus, response.error);
 
     json reply;
@@ -190,7 +190,7 @@ ApiResponse handleAnalyze(const std::string &repoName)
     {
         // No snapshot: fetch the tree from GitHub, then cache it.
         auto [treeResponse, analyzedRepo] = getAnalyzedRepo(repoName, metadata.commitSha);
-        if (treeResponse.responseStatus != 200 || !analyzedRepo)
+        if (!treeResponse.ok() || !analyzedRepo)
             return errorResponse(treeResponse.responseStatus, treeResponse.error);
 
         collection = std::move(analyzedRepo->m_collection);
@@ -225,6 +225,7 @@ ApiResponse handleGetCommits(const std::string& repoName)
     auto repoSnap = store.load(repoName, gitHubRepo.m_metadata.commitSha);
     if (repoSnap.has_value() && repoSnap->hasCommits())
     {
+        // commits fetched
         json reply = commitsReply(repoSnap->getCommits());
         return jsonResponse(200, reply);
     }
@@ -235,7 +236,7 @@ ApiResponse handleGetCommits(const std::string& repoName)
     const std::string path = "CLAUDE.md";
     FileCommits fileCommits;
     auto [response, complete] = getGitHubCommits(repoName, metadata.commitSha, path, fileCommits.commits);
-    if (response.responseStatus != 200)
+    if (!response.ok())
         return errorResponse(response.responseStatus, "Could not get commits for repository " +
                                                       repoName + ": " + response.error);
     fileCommits.complete = complete;
@@ -247,5 +248,5 @@ ApiResponse handleGetCommits(const std::string& repoName)
     json reply = commitsReply(commits);
     saveCommitsSnapshot(repoName, metadata, std::move(commits));
 
-    return jsonResponse(200, reply);
+    return jsonResponse(response.responseStatus, reply);
 }

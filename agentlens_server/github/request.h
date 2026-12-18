@@ -12,6 +12,16 @@ struct GitHubResponse
     int responseStatus = 200;
     std::string error = "";
     nlohmann::json body;
+
+    bool ok() const { return responseStatus == 200; }
+
+    static GitHubResponse failure(int status, const std::string& message)
+    {
+        GitHubResponse resp;
+        resp.responseStatus = status;
+        resp.error = message;
+        return resp;
+    }
 };
 
 struct GitHubMetadata
