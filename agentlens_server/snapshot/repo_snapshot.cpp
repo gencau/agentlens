@@ -10,6 +10,6 @@ RepoSnapshot::RepoSnapshot(const std::string& name,
                            const std::chrono::system_clock::time_point& committerDate,
                            bool fetchComplete) :
     m_name(name), m_sha(sha), m_date(fetchDate), m_committerDate(committerDate),
-    m_fetchComplete(fetchComplete)
+    m_fetchComplete(fetchComplete), m_commits(std::nullopt)
 {
 }

@@ -16,7 +16,7 @@ public:
                  bool fetchComplete);
 
     void setConfigFileCollection(ConfigFileCollection&& collection) { m_configFiles = std::move(collection); }
-    void setCommits(CommitCollection&& commits) { m_commits = std::move(commits); m_hasCommits = true; }
+    void setCommits(CommitCollection&& commits) { m_commits = std::move(commits); }
     const std::string& getName() const {return m_name;}
     const std::string& getSha() const {return m_sha;}
     const std::chrono::system_clock::time_point& getFetchDate() const { return m_date; }
@@ -24,8 +24,8 @@ public:
     bool getFetchComplete() const { return m_fetchComplete; }
 
     // Whether commits were fetched for this snapshot.
-    bool hasCommits() const { return m_hasCommits; }
-    const CommitCollection& getCommits() const {return m_commits;}
+    bool hasCommits() const { return m_commits.has_value(); }
+    const CommitCollection& getCommits() const {return m_commits.value();}
     const ConfigFileCollection& getConfigFiles() const {return m_configFiles; }
 
 private:
@@ -35,8 +35,7 @@ private:
     std::chrono::system_clock::time_point m_committerDate;
     bool m_fetchComplete;
 
-    CommitCollection m_commits;
-    bool m_hasCommits = false;   // set by setCommits
+    std::optional<CommitCollection> m_commits;
     ConfigFileCollection m_configFiles;
 
 };

@@ -168,10 +168,9 @@ std::optional<RepoSnapshot> JsonSnapshotStore::load(const std::string& name, con
         return snap;
 
     auto commits = readCommits(commitsPath, *snap);
-    if (!commits)
-        return std::nullopt;
-
-    snap->setCommits(std::move(*commits));
+    if (commits.has_value())
+        snap->setCommits(std::move(*commits));
+    // No commits: may still be a valid snapshot, but no commits fetched yet
     return snap;
 }
 
