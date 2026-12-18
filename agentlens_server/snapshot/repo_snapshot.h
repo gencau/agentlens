@@ -25,7 +25,7 @@ public:
 
     // Whether commits were fetched for this snapshot.
     bool hasCommits() const { return m_commits.has_value(); }
-    const CommitCollection& getCommits() const {return m_commits.value();}
+    const std::optional<CommitCollection>& getCommits() const {return m_commits;}
     const ConfigFileCollection& getConfigFiles() const {return m_configFiles; }
 
 private:

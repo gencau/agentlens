@@ -223,10 +223,10 @@ ApiResponse handleGetCommits(const std::string& repoName)
     // load commits if available
     JsonSnapshotStore store;
     auto repoSnap = store.load(repoName, gitHubRepo.m_metadata.commitSha);
-    if (repoSnap.has_value() && repoSnap->hasCommits())
+    if (repoSnap.has_value() && repoSnap->getCommits().has_value())
     {
         // commits fetched
-        json reply = commitsReply(repoSnap->getCommits());
+        json reply = commitsReply(repoSnap->getCommits().value());
         return jsonResponse(200, reply);
     }
 
