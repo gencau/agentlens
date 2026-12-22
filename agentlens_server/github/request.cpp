@@ -213,8 +213,8 @@ tuple<GitHubResponse, bool> getGitHubTree(std::string_view repo_string, std::str
     return {response, complete};
 }
 
-std::tuple<GitHubResponse,bool> getGitHubCommits(const std::string& repo_string, const std::string& sha,
-                                                 const std::string& path, std::vector<GitHubCommit>& commits)
+std::tuple<GitHubResponse,FileCommits> getGitHubCommits(const std::string& repo_string, const std::string& sha,
+                                                        const std::string& path)
 {
     Client client(GITHUB_API_PREFIX);
     initGitHubClient(client);
@@ -222,19 +222,19 @@ std::tuple<GitHubResponse,bool> getGitHubCommits(const std::string& repo_string,
     auto res = client.Get("/repos/" + repo_string + "/commits?path=" + path + "&sha=" + sha);
 
     GitHubResponse response;
-    bool complete = false;
+    FileCommits commits;
     bool valid = isResponseValid(res, response);
     if (valid)
     {
         if (response.body.is_array())
         {
-            getGitHubCommits(response.body, commits);
-            complete = true; // for now, change when we have pagination
+            commits.commits = parseGitHubCommits(response.body);
+            commits.complete = true; // for now, change when we have pagination
         }
         else
         {
-            return {GitHubResponse::failure(502, "GitHub returned an invalid response."), complete};
+            return {GitHubResponse::failure(502, "GitHub returned an invalid response."), commits};
         }
     }
-    return {response, complete};
+    return {response, commits};
 }

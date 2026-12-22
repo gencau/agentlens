@@ -3,20 +3,32 @@
 
 using namespace std;
 
-void getGitHubCommits(const nlohmann::json& body, std::vector<GitHubCommit>& commits)
+// --- Reading GitHub's API reply ---------------------------------------------
+
+std::optional<GitHubCommit> GitHubCommit::fromGitHubApi(const nlohmann::json& j)
 {
-    for (const auto& commit : body)
+    if (!j.is_object() || !j.contains("sha") || !j["sha"].is_string() ||
+        !j.contains("commit") || !j["commit"].contains("committer") ||
+        !j["commit"]["committer"].contains("date") ||
+        !j["commit"]["committer"]["date"].is_string())
+        return std::nullopt;
+
+    GitHubCommit commit;
+    commit.sha = j["sha"].get<std::string>();
+    commit.date = j["commit"]["committer"]["date"].get<std::string>();
+    return commit;
+}
+
+std::vector<GitHubCommit> parseGitHubCommits(const nlohmann::json& body)
+{
+    std::vector<GitHubCommit> commits;
+    for (const auto& entry : body)
     {
-        if (commit.contains("sha") && commit["sha"].is_string() &&
-            commit.contains("commit") && commit["commit"].contains("committer") &&
-            commit["commit"]["committer"].contains("date") && commit["commit"]["committer"]["date"].is_string())
-        {
-            GitHubCommit ghCommit;
-            ghCommit.sha = commit["sha"].get<std::string>();
-            ghCommit.date = commit["commit"]["committer"]["date"].get<std::string>();
-            commits.push_back(ghCommit);
-        }
+        std::optional<GitHubCommit> commit = GitHubCommit::fromGitHubApi(entry);
+        if (commit)
+            commits.push_back(*commit);
     }
+    return commits;
 }
 
 bool CommitCollection::isComplete() const

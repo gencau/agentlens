@@ -234,13 +234,10 @@ ApiResponse handleGetCommits(const std::string& repoName)
     // today - 180 days and today.
     // TODO: loop over the snapshot's config files instead of a single path.
     const std::string path = "CLAUDE.md";
-    FileCommits fileCommits;
-    auto [response, complete] = getGitHubCommits(repoName, metadata.commitSha, path, fileCommits.commits);
+    auto [response, fileCommits] = getGitHubCommits(repoName, metadata.commitSha, path);
     if (!response.ok())
         return errorResponse(response.responseStatus, "Could not get commits for repository " +
                                                       repoName + ": " + response.error);
-    fileCommits.complete = complete;
-
     CommitCollection commits;
     commits.setFileCommits(path, fileCommits);
 

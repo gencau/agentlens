@@ -3,6 +3,7 @@
 #include <optional>
 #include <tuple>
 #include <vector>
+#include "commit.h"
 #include "nlohmann/json.hpp"
 
 struct GitHubCommit;
@@ -50,5 +51,5 @@ extern GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& re
 extern std::tuple<GitHubResponse, bool> getGitHubTree(std::string_view repo_string, std::string_view commitSha);
 extern std::tuple<GitHubResponse, std::optional<GitHubRepos>> getReposForOwner(const std::string& owner);
 extern GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata);
-extern std::tuple<GitHubResponse,bool> getGitHubCommits(const std::string& repo_string, const std::string& sha,
-                                                        const std::string& path, std::vector<GitHubCommit>& commits);
+extern std::tuple<GitHubResponse,FileCommits> getGitHubCommits(const std::string& repo_string, const std::string& sha,
+                                                               const std::string& path);

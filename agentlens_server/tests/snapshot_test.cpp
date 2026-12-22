@@ -164,13 +164,32 @@ TEST(GitHubCommitTest, ReadsCommitsFromGitHubReply)
         {"sha": "c1", "commit": {"committer": {"date": "2026-11-30T12:00:00Z"}}}
     ])");
 
-    std::vector<GitHubCommit> commits;
-    getGitHubCommits(reply, commits);
+    auto commits = parseGitHubCommits(reply);
 
     ASSERT_EQ(commits.size(), 2u);
     EXPECT_EQ(commits[0].sha, "c2");
     EXPECT_EQ(commits[0].date, "2026-12-05T13:20:09Z");
     EXPECT_EQ(commits[1].sha, "c1");
+}
+
+// GitHub's reply and commits.json have different shapes: each reader only
+// accepts its own, so reading one with the other fails instead of guessing.
+TEST(GitHubCommitTest, EachReaderOnlyAcceptsItsOwnFormat)
+{
+    const auto apiEntry = nlohmann::json::parse(
+        R"({"sha": "c1", "commit": {"committer": {"date": "2026-11-30T12:00:00Z"}}})");
+    const auto cacheEntry = nlohmann::json::parse(
+        R"({"sha": "c1", "date": "2026-11-30T12:00:00Z"})");
+
+    const auto fromApi = GitHubCommit::fromGitHubApi(apiEntry);
+    ASSERT_TRUE(fromApi.has_value());
+    EXPECT_EQ(fromApi->date, "2026-11-30T12:00:00Z");
+    const auto fromCache = GitHubCommit::from_json(cacheEntry);
+    ASSERT_TRUE(fromCache.has_value());
+    EXPECT_EQ(fromCache->date, "2026-11-30T12:00:00Z");
+
+    EXPECT_FALSE(GitHubCommit::fromGitHubApi(cacheEntry).has_value());
+    EXPECT_FALSE(GitHubCommit::from_json(apiEntry).has_value());
 }
 
 // --- JsonSnapshotStore ------------------------------------------------------

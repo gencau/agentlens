@@ -11,6 +11,10 @@ struct GitHubCommit
     std::string sha;
     std::string date;
 
+    // Reads one entry of GitHub's /commits reply:
+    // {"sha": ..., "commit": {"committer": {"date": ...}}}
+    static std::optional<GitHubCommit> fromGitHubApi(const nlohmann::json& j);
+    // Reads back what to_json wrote (commits.json): {"sha": ..., "date": ...}
     static std::optional<GitHubCommit> from_json(const nlohmann::json& j);
 };
 
@@ -40,8 +44,8 @@ private:
     std::map<std::string, FileCommits> m_files;
 };
 
-// Reads the commits from a GitHub /commits reply into commits.
-extern void getGitHubCommits(const nlohmann::json& body, std::vector<GitHubCommit>& commits);
+// Reads the commits from a GitHub /commits reply, skipping malformed entries.
+extern std::vector<GitHubCommit> parseGitHubCommits(const nlohmann::json& body);
 
 extern void to_json(nlohmann::json& j, const GitHubCommit& commit);
 extern void to_json(nlohmann::json& j, const FileCommits& fileCommits);
