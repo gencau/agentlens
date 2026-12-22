@@ -44,18 +44,6 @@ private:
     std::map<std::string, FileCommits> m_files;
 };
 
-// Contains a commit collection for each configuration file in the repo
-class RepoCommitCollection
-{
-public:
-    void addCommitCollection(const std::string& filepath, CommitCollection collection);
-    const std::map<std::string, CommitCollection>& getCollection() const { return m_collections; }
-
-    static std::optional<RepoCommitCollection> from_json(const nlohmann::json& j);
-
-private:
-    std::map<std::string, CommitCollection> m_collections;
-};
 
 // Reads the commits from a GitHub /commits reply, skipping malformed entries.
 extern std::vector<GitHubCommit> parseGitHubCommits(const nlohmann::json& body);

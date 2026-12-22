@@ -234,7 +234,7 @@ ApiResponse handleGetCommits(const std::string& repoName)
         return errorResponse(502, "Could not get repository snapshot when fetching commits for " +
                              repoName);
 
-    auto configFiles = repoSnap->getConfigFiles().getConfigs();
+    const auto& configFiles = repoSnap->getConfigFiles().getConfigs();
     CommitCollection commits; // keep commit collection of each config file in repo
 
     for (const auto& file : configFiles)
