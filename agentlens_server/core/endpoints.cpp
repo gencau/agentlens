@@ -229,21 +229,36 @@ ApiResponse handleGetCommits(const std::string& repoName)
         json reply = commitsReply(repoSnap->getCommits().value());
         return jsonResponse(200, reply);
     }
+    else if (!repoSnap)
+        // What to do if the repo snapshot wasn't even found? This shouldn't happen...
+        return errorResponse(502, "Could not get repository snapshot when fetching commits for " +
+                             repoName);
 
-    // For each agent configuration file, get the list of commits between
-    // today - 180 days and today.
-    // TODO: loop over the snapshot's config files instead of a single path.
-    const std::string path = "CLAUDE.md";
-    auto [response, fileCommits] = getGitHubCommits(repoName, metadata.commitSha, path);
-    if (!response.ok())
-        return errorResponse(response.responseStatus, "Could not get commits for repository " +
-                                                      repoName + ": " + response.error);
-    CommitCollection commits;
-    commits.setFileCommits(path, fileCommits);
+    auto configFiles = repoSnap->getConfigFiles().getConfigs();
+    CommitCollection commits; // keep commit collection of each config file in repo
+
+    for (const auto& file : configFiles)
+    {
+        // For each agent configuration file, get the list of commits between
+        // today - 180 days and today.
+        std::string path = file.getPath().string();
+        auto [response, fileCommits] = getGitHubCommits(repoName, metadata.commitSha, path);
+        if (response.ok())
+        {
+            // set commits for this file
+            commits.setFileCommits(path, std::move(fileCommits));
+        }
+        else
+        {
+            return errorResponse(response.responseStatus, "Could not get commits for repository " +
+                                 repoName + ": " + response.error);
+        }
+            
+    }
 
     // Reply first: saving the snapshot takes the commits.
     json reply = commitsReply(commits);
     saveCommitsSnapshot(repoName, metadata, std::move(commits));
 
-    return jsonResponse(response.responseStatus, reply);
+    return jsonResponse(200, reply);
 }

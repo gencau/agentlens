@@ -32,7 +32,7 @@ struct FileCommits
 class CommitCollection
 {
 public:
-    void setFileCommits(const std::string& path, const FileCommits& fileCommits) { m_files[path] = fileCommits; }
+    void setFileCommits(const std::string& path, FileCommits fileCommits);
     const std::map<std::string, FileCommits>& getFiles() const { return m_files; }
 
     // True when every file's commits were fully fetched.
@@ -42,6 +42,19 @@ public:
 
 private:
     std::map<std::string, FileCommits> m_files;
+};
+
+// Contains a commit collection for each configuration file in the repo
+class RepoCommitCollection
+{
+public:
+    void addCommitCollection(const std::string& filepath, CommitCollection collection);
+    const std::map<std::string, CommitCollection>& getCollection() const { return m_collections; }
+
+    static std::optional<RepoCommitCollection> from_json(const nlohmann::json& j);
+
+private:
+    std::map<std::string, CommitCollection> m_collections;
 };
 
 // Reads the commits from a GitHub /commits reply, skipping malformed entries.

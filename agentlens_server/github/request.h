@@ -6,8 +6,6 @@
 #include "commit.h"
 #include "nlohmann/json.hpp"
 
-struct GitHubCommit;
-
 struct GitHubResponse
 {
     int responseStatus = 200;

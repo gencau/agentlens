@@ -13,6 +13,11 @@
     --error-bg: #fef3f2;
     --chart-bar: #0d9488;       /* chart marks; checked for 3:1 contrast on --surface */
     --chart-bar-hover: #0f766e;
+    /* Activity grid shades, fewest to most commits; checked as an ordered ramp on --surface. */
+    --activity-1: #7ac4be;
+    --activity-2: #42aca2;
+    --activity-3: #0d9488;
+    --activity-4: #0f766e;
     --radius: 4px;              /* shared by inputs, button and tiles */
     --tile-height: 340px;       /* fixed; longer lists scroll inside the tile */
     --shadow: 0 1px 2px rgba(16, 32, 31, 0.06), 0 4px 16px rgba(16, 32, 31, 0.04);
@@ -34,6 +39,10 @@
         --accent-text: #042f2c;
         --chart-bar: #0fa898;   /* darker than --accent, which is too bright for filled marks */
         --chart-bar-hover: #2dd4bf;
+        --activity-1: #125c55;
+        --activity-2: #11746a;
+        --activity-3: #108e81;
+        --activity-4: #0fa898;
         --error: #ff8a80;
         --error-bg: #2b1a1a;
         --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.2);
@@ -267,20 +276,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 .analytics-header h3 .icon { color: var(--accent); }
 
-/* Maintenance patterns card: raw server reply until its format is settled. */
 .analytics-note.error { color: var(--error); }
-
-.raw-json {
-    max-height: 480px;
-    margin: 10px 0 0;
-    padding: 12px 14px;
-    overflow: auto;
-    border-radius: var(--radius);
-    background: var(--surface-muted);
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    line-height: 1.5;
-}
 
 .icon-button {
     display: inline-grid;
@@ -641,3 +637,296 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 .tile .dir { color: var(--muted); }
 .tile .file { font-weight: 600; }
+
+/* ---- Maintenance patterns: commits over time (commitChart in scripts.js) ------ */
+
+#maintenance-body > * + * { margin-top: 14px; }
+
+.line-chart { margin: 0; }
+
+.line-plot {
+    position: relative;
+    border-radius: var(--radius);
+    cursor: crosshair;
+}
+
+.line-plot:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.line-plot svg {
+    display: block;
+    overflow: visible;
+}
+
+.line-grid {
+    stroke: var(--border);
+    stroke-width: 1;
+}
+
+.line-crosshair {
+    stroke: var(--muted);
+    stroke-width: 1;
+}
+
+.line-area {
+    fill: var(--chart-bar);
+    opacity: 0.1;
+}
+
+.line-path {
+    fill: none;
+    stroke: var(--chart-bar);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+/* The ring in the surface color keeps the dot readable where it sits on the line. */
+.line-dot {
+    fill: var(--chart-bar);
+    stroke: var(--surface);
+    stroke-width: 2;
+}
+
+.line-tick,
+.line-label {
+    fill: var(--muted);
+    font-size: 0.68rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* An outline in the surface color keeps the number readable where a line crosses it. */
+.line-label {
+    font-weight: 600;
+    paint-order: stroke;
+    stroke: var(--surface);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+}
+
+.line-tooltip {
+    position: absolute;
+    top: 4px;
+    display: grid;
+    gap: 1px;
+    padding: 6px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    font-size: 0.8rem;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.line-tooltip[hidden] { display: none; }
+.line-tooltip strong { font-variant-numeric: tabular-nums; }
+.line-tooltip span { color: var(--muted); }
+
+/* Same look as .stats-table caption, for a caption placed outside a scrolling table. */
+.table-caption {
+    margin: 0 0 6px;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+/* max-height is set by scrollAfterRows in scripts.js, measured from the rows' offsetTop. */
+.table-scroll {
+    position: relative;
+    overflow-y: auto;
+}
+
+/* Column headers stay visible while the rows scroll under them. The line under them is
+   a shadow: a collapsed table's border doesn't stick with the header. */
+.table-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom: none;
+    background: var(--surface);
+    box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.chart-data summary {
+    color: var(--muted);
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.chart-data[open] summary { margin-bottom: 6px; }
+
+/* Second line (all files, in gray) when a file is selected. */
+.line-path.context {
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    opacity: 0.55;
+}
+
+.line-dot.context { fill: var(--muted); }
+
+.line-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    margin-bottom: 6px;
+    font-size: 0.8rem;
+}
+
+.line-legend[hidden] { display: none; }
+
+/* A key line followed by a value and a name, in the legend and the tooltip. */
+.keyed {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.line-legend .keyed-name { color: var(--text); }
+
+.line-key {
+    flex: none;
+    width: 14px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--chart-bar);
+}
+
+.line-key.context {
+    background: var(--muted);
+    opacity: 0.55;
+}
+
+.text-button {
+    height: auto;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent-strong);
+    font-size: 0.8rem;
+    font-weight: 500;
+    text-decoration: underline;
+}
+
+.text-button:hover:not(:disabled) {
+    border: none;
+    background: none;
+    color: var(--text);
+}
+
+/* ---- Activity by file (activityGrid in scripts.js) ---------------------------- */
+
+.activity-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin-bottom: 6px;
+}
+
+.activity-head .table-caption { margin: 0; }
+
+.activity-scale {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+.activity-scale > span:first-child { margin-right: 3px; }
+.activity-scale > span:last-child { margin-left: 3px; }
+.activity-scale .activity-cell { width: 10px; height: 10px; }
+
+/* File name, the squares, then the total; the headings and the axis use the same columns. */
+.activity-headings,
+.activity-row,
+.activity-axis {
+    display: grid;
+    /* The name column gives way on narrow screens, so the squares keep some width. */
+    grid-template-columns: minmax(0, min(13rem, 30%)) minmax(0, 1fr) 3.5rem;
+    align-items: center;
+    gap: 10px;
+}
+
+/* Same look as .stats-table column headers. */
+.activity-headings {
+    padding: 0 4px 4px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.activity-count {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.activity-headings .activity-count {
+    font-family: inherit;
+    font-size: inherit;
+}
+
+.activity-row {
+    width: 100%;
+    height: auto;
+    padding: 2px 4px;
+    border: none;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text);
+    font-weight: 400;
+    text-align: left;
+}
+
+.activity-row:hover:not(:disabled) {
+    border: none;
+    background: var(--surface-muted);
+}
+
+.activity-row[aria-pressed="true"],
+.activity-row[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-soft); }
+
+/* Wraps (at the <wbr> after each "/", or anywhere for one very long name) instead of being cut. */
+.activity-name {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.activity-row[aria-pressed="true"] .activity-name { font-weight: 600; }
+
+.activity-cells,
+.activity-ticks {
+    display: grid;
+    grid-template-columns: repeat(var(--periods), minmax(0, 1fr));
+    gap: 2px;
+}
+
+.activity-cell {
+    display: block;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--surface-muted);
+}
+
+.activity-cell.l1 { background: var(--activity-1); }
+.activity-cell.l2 { background: var(--activity-2); }
+.activity-cell.l3 { background: var(--activity-3); }
+.activity-cell.l4 { background: var(--activity-4); }
+
+.activity-axis { padding: 4px 4px 0; }
+
+.activity-tick {
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}

@@ -41,6 +41,20 @@ bool CommitCollection::isComplete() const
     return true;
 }
 
+void CommitCollection::setFileCommits(const std::string& path, FileCommits fileCommits)
+{
+    // this moves the content of FileCommmits, if std::move was used
+    // otherwise it's a copy.
+    m_files.insert_or_assign(path, fileCommits);
+}
+
+void RepoCommitCollection::addCommitCollection(const std::string& filepath, CommitCollection collection)
+{
+    // this moves the content of CommitCollection, if std::move was used
+    // otherwise it's a copy.
+    m_collections.insert_or_assign(filepath, collection);
+}
+
 // --- Writing JSON -----------------------------------------------------------
 
 // {"sha": "...", "date": "..."}
