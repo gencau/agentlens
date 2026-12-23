@@ -17,11 +17,17 @@ std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getAnalyzedRepo(const st
         return {treeResponse, std::nullopt};
     }
 
+    const std::vector<GitHubTreeFile> files = parseFilesFromJson(treeResponse.body);
+    std::vector<std::filesystem::path> paths;
+    for (const auto &file : files)
+        paths.push_back(file.path);
+    const std::map<std::filesystem::path, ConfigType> configs = classifyConfigs(paths);
+
     ConfigFileCollection collection;
-    for (const auto &file : parseFilesFromJson(treeResponse.body))
+    for (const auto &file : files)
     {
-        auto type = classifyConfig(file.path);
-        if (!type)
+        const auto config = configs.find(file.path);
+        if (config == configs.end())
             continue;
 
         if (!file.optSize)
@@ -30,7 +36,7 @@ std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getAnalyzedRepo(const st
             continue;
         }
 
-        ConfigFile cfgFile(file.path, *type, *file.optSize);
+        ConfigFile cfgFile(file.path, config->second, *file.optSize);
         collection.addConfig(cfgFile);
     }
     return {treeResponse, AnalyzedRepo{collection, complete}};

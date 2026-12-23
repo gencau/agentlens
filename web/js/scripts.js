@@ -163,6 +163,23 @@ function showError(message) {
 // Types not listed here still get a tile, after these.
 const TYPE_ORDER = ["Context", "Command", "Subagent", "Skill", "Settings", "Hook", "Rule", "MCP"];
 
+// Each type keeps one color everywhere (tiles, analytics, the maintenance filters and
+// chart), chosen by its place in TYPE_ORDER rather than by how many files it has, so
+// filtering never repaints a type. The colors are --type-1 ... --type-8 in style.css;
+// unlisted types and "Other" share a gray. A type's color always sits next to its name.
+function typeColor(type) {
+    const i = TYPE_ORDER.indexOf(type);
+    return i === -1 ? "var(--type-other)" : "var(--type-" + (i + 1) + ")";
+}
+
+// A small dot in the type's color, to put before its name. Decorative: the name says it.
+function typeSwatch(type) {
+    const swatch = element("span", "", "type-swatch");
+    swatch.setAttribute("aria-hidden", "true");
+    swatch.style.background = typeColor(type);
+    return swatch;
+}
+
 function showResults(data) {
     const files = data.files || [];
     const groups = groupByType(files);
@@ -177,7 +194,7 @@ function showResults(data) {
 
     children.push(buildAnalytics(analytics, files, groups));
     maintenanceOpen = false;   // it fetches when opened, so each analysis starts closed
-    children.push(buildMaintenance(data.repository));
+    children.push(buildMaintenance(data.repository, files));
 
     if (files.length === 0) {
         children.push(element("p", "No agent configuration files found.", "message"));
@@ -264,12 +281,15 @@ function cardShell(id, iconId, titleText, onClose) {
 //   { "complete": bool,
 //     "files": { "<path>": { "complete": bool, "commits": [{ "sha": ..., "date": ... }, ...] }, ... } }
 // A file's "complete" is false when it has more commits than were fetched.
-// The request is sent each time the card is opened.
+// The request is sent each time the card is opened. File types come from the
+// analysis (data.files), matched by path.
 
 let maintenanceOpen = false;
-let maintenanceRequest = 0;   // id of the latest request; older replies are ignored
+let maintenanceRequest = 0;       // id of the latest request; older replies are ignored
+let maintenanceTypes = new Map(); // path -> type, from the latest analysis
 
-function buildMaintenance(repo) {
+function buildMaintenance(repo, files) {
+    maintenanceTypes = new Map(files.map((f) => [f.path, f.type || "Other"]));
     const card = cardShell("maintenance-card", "icon-maintenance", "Maintenance patterns", () => {
         setMaintenanceOpen(false, repo);
         document.getElementById("maintenance-toggle")?.focus();
@@ -307,9 +327,8 @@ async function loadMaintenance(repo) {
     if (request === maintenanceRequest && body.isConnected) body.replaceChildren(...content);
 }
 
-// A summary, then the commits-over-time chart, the activity grid (which is also the
-// file list, with each file's total) and the chart as a table. Picking a file in the grid shows that file in the chart
-// and its table; picking it again, or "Show all files", goes back to all files.
+// With more than one type, a row of type filters, then the view of the chosen type
+// (all files at first): see maintenanceView.
 function maintenanceContent(data) {
     const { commits, byFile } = readCommits(data);
     if (byFile.length === 0) return [note("No agent configuration files to look at.")];
@@ -317,30 +336,96 @@ function maintenanceContent(data) {
         return [note("No commits found for the " + plural(byFile.length, "configuration file") + ".")];
     }
 
-    const changes = byFile.reduce((sum, f) => sum + f.count, 0);
-    const content = [note(plural(commits.length, "commit") + " changed agent configuration files (" +
-                          plural(changes, "file change") + ").")];
+    const content = [];
     if (data.complete !== true) {
         content.push(note("Some files have more commits than were fetched, so older activity may be missing."));
     }
 
-    // Most commits first.
-    const files = [...byFile].sort((a, b) => b.count - a.count || a.path.localeCompare(b.path));
-    const periods = commitPeriods(commits);
+    // A file added after the analysis has no type yet: it goes under "Other".
+    for (const f of byFile) f.type = maintenanceTypes.get(f.path) || "Other";
+    // Every type's chart starts at the repository's first commit, so they can be compared.
+    const from = Math.min(...commits.map((c) => c.date.getTime()));
 
-    let selected = null;   // path of the file shown in the chart, null for all files
+    const view = document.createElement("div");
+    view.className = "maintenance-view";
+    const showType = (type) => view.replaceChildren(...maintenanceView(commits, byFile, type, from));
+
+    const types = groupByType(byFile).map(([type, files]) => [type, files.length]);
+    if (types.length > 1) content.push(typeFilter(types, byFile.length, showType));
+    content.push(view);
+    showType(null);
+    return content;
+}
+
+// "All files 13 · Context 9 · Skill 4": one button per type, in the same order as the
+// type tiles. The pressed one decides which files the whole view below counts.
+function typeFilter(types, total, onChange) {
+    const row = document.createElement("div");
+    row.className = "type-filter";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Show the files of one type");
+
+    const buttons = [];
+    const add = (label, count, type) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "type-filter-button";
+        button.setAttribute("aria-pressed", String(type === null));
+        if (type !== null) button.appendChild(typeSwatch(type));
+        button.append(label, element("span", NUMBER.format(count), "type-filter-count"));
+        button.addEventListener("click", () => {
+            for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+            onChange(type);
+        });
+        buttons.push(button);
+        row.appendChild(button);
+    };
+    add("All files", total, null);
+    for (const [type, count] of types) add(type, count, type);
+    return row;
+}
+
+// The files of one type (null for all): a summary, the commits-over-time chart, the
+// activity grid (which is also the file list, with each file's total) and the chart
+// as a table, all counting only those files. Picking a file in the grid shows that
+// file in the chart and its table; picking it again, or "Show all ...", goes back.
+function maintenanceView(allCommits, allFiles, type, from) {
+    // Most commits first.
+    const files = allFiles.filter((f) => type === null || f.type === type)
+        .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path));
+    const inView = new Set(files.map((f) => f.path));
+
+    // Each commit, keeping only the files in view; commits that changed none of them drop out.
+    const commits = [];
+    for (const commit of allCommits) {
+        const paths = commit.paths.filter((p) => inView.has(p));
+        if (paths.length > 0) commits.push({ date: commit.date, paths });
+    }
+
+    // The chart is drawn in the type's color, or the usual teal for all files.
+    const scope = type === null ? { subject: "agent configuration files", all: "all files", color: "var(--chart-bar)" }
+                                : { subject: type + " files", all: "all " + type + " files", color: typeColor(type) };
+    if (commits.length === 0) {
+        return [note("No commits found for the " + plural(files.length, type === null ? "file" : type + " file") + ".")];
+    }
+
+    const changes = commits.reduce((sum, c) => sum + c.paths.length, 0);
+    const summary = note(plural(commits.length, "commit") + " changed " + scope.subject + " (" +
+                         plural(changes, "file change") + ").");
+    const periods = commitPeriods(commits, from);
+
+    let selected = null;   // path of the file shown in the chart, null for all files in view
     const select = (path) => {
         selected = path === selected ? null : path;
         chart.setFile(selected);
         grid.setFile(selected);
         table.setFile(selected);
     };
-    const chart = commitChart(periods, () => select(null));
-    const grid = activityGrid(periods, files, select);
-    const table = periodTable(periods);
+    const chart = commitChart(periods, scope, () => select(null));
+    const grid = activityGrid(periods, files, select, /*showTypes=*/type === null);
+    const table = periodTable(periods, scope);
 
-    content.push(chart.element, grid.element, table.element);
-    return content;
+    return [summary, chart.element, grid.element, table.element];
 }
 
 // commits: one entry per commit ({ date, paths }), so a commit that changed several
@@ -382,9 +467,10 @@ const FULL_MONTH = new Intl.DateTimeFormat(undefined, { year: "numeric", month: 
 // from the first commit up to today. Periods without commits are kept as 0, so the
 // line drops to zero instead of jumping over them. Each period also counts commits
 // per file (files: path -> count) for the activity grid and a selected file's line.
-function commitPeriods(commits) {
+// from (a time in ms), if given, is where the periods start instead of the first commit.
+function commitPeriods(commits, from) {
     const dates = commits.map((c) => c.date.getTime());
-    const first = Math.min(...dates);
+    const first = from === undefined ? Math.min(...dates) : from;
     const end = Math.max(Date.now(), ...dates);
     const days = (end - first) / DAY_MS;
     const unit = days <= 45 ? "day" : days <= 400 ? "week" : "month";
@@ -444,18 +530,21 @@ function tickStep(max) {
 const LINE_CHART = { height: 170, top: 18, right: 14, bottom: 24, left: 30 };
 
 // A line of commits per period, with a 10% area wash under it and its peak labeled.
-// With a file selected (setFile), the line is that file's commits and all files
-// become a gray line behind it, on the same axis, with a legend naming both.
+// With a file selected (setFile), the line is that file's commits and all the files in
+// scope become a gray line behind it, on the same axis, with a legend naming both.
+// scope: { subject, all, color }, e.g. { subject: "Skill files", all: "all Skill files",
+// color: "var(--type-4)" }; the color is the line's, set as --series on the figure.
 // Hover (or focus and the arrow keys) moves a crosshair that snaps to the nearest
 // period and shows its numbers. The SVG is redrawn at the plot's pixel width, so
 // text and lines keep their size when the window is resized.
 // Returns { element, setFile }; onShowAll is called by the legend's "Show all files".
-function commitChart({ unit, periods }, onShowAll) {
+function commitChart({ unit, periods }, scope, onShowAll) {
     const n = periods.length;
     const unitName = UNIT_NAMES[unit].toLowerCase();
 
     const figure = document.createElement("figure");
     figure.className = "line-chart";
+    figure.style.setProperty("--series", scope.color);
     const legend = document.createElement("div");
     legend.className = "line-legend";
     legend.hidden = true;
@@ -558,7 +647,7 @@ function commitChart({ unit, periods }, onShowAll) {
             if (p.commits > 0) tip.appendChild(element("span", plural(p.changes, "file change")));
         } else {
             tip.replaceChildren(keyedValue("", plural(valueAt(p), "commit"), file),
-                                keyedValue("context", plural(p.commits, "commit"), "all files"));
+                                keyedValue("context", plural(p.commits, "commit"), scope.all));
         }
         tip.appendChild(element("span", periodLabel(p.start, unit)));
 
@@ -578,14 +667,14 @@ function commitChart({ unit, periods }, onShowAll) {
         file = path;
         legend.hidden = file === null;
         if (file !== null) {
-            const showAll = element("button", "Show all files", "text-button");
+            const showAll = element("button", "Show " + scope.all, "text-button");
             showAll.type = "button";
             showAll.addEventListener("click", onShowAll);
-            legend.replaceChildren(keyedValue("", "", file), keyedValue("context", "", "All files"), showAll);
+            legend.replaceChildren(keyedValue("", "", file), keyedValue("context", "", capitalize(scope.all)), showAll);
         }
-        const what = file === null ? "agent configuration files" : file;
+        const what = file === null ? scope.subject : file;
         caption.textContent = "Commits per " + unitName + " that changed " + what +
-            (file === null ? "" : " (gray: all files)") + ", up to today";
+            (file === null ? "" : " (gray: " + scope.all + ")") + ", up to today";
         plot.setAttribute("aria-label", "Commits per " + unitName + " to " + what + ". Use the arrow keys to read each " +
                           unitName + "; the table below lists them too.");
         if (width > 0) {
@@ -648,8 +737,9 @@ const ACTIVITY_LEVELS = 4;   // shades of teal for 1 or more commits
 // contribution calendar) and its total commits, "12+" when it has more commits than
 // were fetched. Each row is a button that shows its file in the chart. The shades only
 // repeat numbers the chart and its table give, so color is never the only way to read
-// them. Returns { element, setFile }.
-function activityGrid({ unit, periods }, files, onSelect) {
+// them. With showTypes, each file name starts with its type's dot (and the type is in
+// the row's tooltip). Returns { element, setFile }.
+function activityGrid({ unit, periods }, files, onSelect, showTypes) {
     const n = periods.length;
     let max = 0;
     for (const p of periods) for (const count of p.files.values()) max = Math.max(max, count);
@@ -682,7 +772,8 @@ function activityGrid({ unit, periods }, files, onSelect) {
         row.className = "activity-row";
         const total = NUMBER.format(f.count) + (f.complete ? "" : "+");
         const lastChange = f.last ? "last changed " + FULL_DATE.format(f.last) : "no commits";
-        row.title = f.path + "\n" + plural(f.count, "commit") + (f.complete ? "" : " or more") + ", " + lastChange;
+        row.title = f.path + (showTypes ? " (" + f.type + ")" : "") + "\n" +
+                    plural(f.count, "commit") + (f.complete ? "" : " or more") + ", " + lastChange;
         row.setAttribute("aria-pressed", "false");
         row.setAttribute("aria-label", f.path + ", " + total + (f.count === 1 && f.complete ? " commit, " : " commits, ") +
                          lastChange + ": show it in the chart");
@@ -696,7 +787,10 @@ function activityGrid({ unit, periods }, files, onSelect) {
             square.title = f.path + "\n" + periodLabel(p.start, unit) + ": " + plural(count, "commit");
             cells.appendChild(square);
         }
-        row.append(wrappingPath(f.path), cells, element("span", total, "activity-count"));
+        const name = element("span", "", "activity-file");
+        if (showTypes) name.appendChild(typeSwatch(f.type));
+        name.appendChild(wrappingPath(f.path));
+        row.append(name, cells, element("span", total, "activity-count"));
         row.addEventListener("click", () => onSelect(f.path));
         rows.appendChild(row);
         buttons.set(f.path, row);
@@ -768,21 +862,22 @@ function activityScale(max) {
 const TABLE_ROWS = 5;   // rows shown before a table scrolls
 
 // The chart's numbers, newest first, inside a closed <details>. With a file selected
-// (setFile), the columns are that file's commits and all files' commits.
-function periodTable({ unit, periods }) {
+// (setFile), the columns are that file's commits and the commits of all files in scope.
+function periodTable({ unit, periods }, scope) {
     const details = document.createElement("details");
     details.className = "chart-data";
     const summary = element("summary", "Show the chart as a table");
     const name = UNIT_NAMES[unit];
 
     function setFile(file) {
-        const table = statsTable(file === null ? [name, "Commits", "File changes"] : [name, "This file", "All files"]);
+        const table = statsTable(file === null ? [name, "Commits", "File changes"]
+                                               : [name, "This file", capitalize(scope.all)]);
         for (const p of periods.filter((p) => p.commits > 0).reverse()) {
             const values = file === null ? [p.commits, p.changes] : [p.files.get(file) || 0, p.commits];
             table.tBodies[0].appendChild(statRow(periodLabel(p.start, unit, false),
                 ...values.map((v) => cell(NUMBER.format(v)))));
         }
-        const caption = (file === null ? "" : "Commits to " + file + " and to all files. ") +
+        const caption = (file === null ? "" : "Commits to " + file + " and to " + scope.all + ". ") +
                         name + "s with no commits are left out.";
         details.replaceChildren(summary, element("p", caption, "table-caption"),
                                 scrollAfterRows(table, table.tBodies[0].rows, TABLE_ROWS));
@@ -925,7 +1020,7 @@ function typeContent(analytics, fileCount, groups) {
     for (const [type, typeFiles] of byCount) {
         const size = typeAnalytics(analytics, type).size;
         const name = document.createDocumentFragment();
-        name.append(type, meter(typeFiles.length / fileCount));
+        name.append(typeSwatch(type), type, meter(typeFiles.length / fileCount, typeColor(type)));
         table.tBodies[0].appendChild(statRow(name,
             countCell(typeFiles.length, fileCount),
             sizeCell(size && size.total_size)));
@@ -1085,11 +1180,13 @@ function columnChart(bins, { name, caption, edges }) {
 }
 
 // A thin bar showing a fraction (0–1). Decorative: the row prints the number.
-function meter(fraction) {
-    const track = element("span", "", "meter");
+// color, if given, fills it (a type's color) on a neutral track.
+function meter(fraction, color) {
+    const track = element("span", "", color ? "meter typed" : "meter");
     track.setAttribute("aria-hidden", "true");
     const fill = element("span", "", "meter-fill");
     fill.style.width = Math.min(100, Math.max(0, 100 * fraction)) + "%";
+    if (color) fill.style.background = color;
     track.appendChild(fill);
     return track;
 }
@@ -1158,6 +1255,7 @@ function icon(id) {
 function buildTile(type, typeFiles, stats) {
     const tile = document.createElement("article");
     tile.className = "tile";
+    tile.style.setProperty("--type-color", typeColor(type));   // top border and charts
 
     const list = document.createElement("ul");
     list.className = "tile-body";
@@ -1195,7 +1293,9 @@ function buildTile(type, typeFiles, stats) {
 
     const header = document.createElement("header");
     header.className = "tile-header";
-    header.append(element("h3", type), actions);
+    const title = document.createElement("h3");
+    title.append(typeSwatch(type), type);
+    header.append(title, actions);
     tile.append(header, list, panel);
 
     // Scroll cues: a line under the header once scrolled, a fade while more is below.
@@ -1273,6 +1373,10 @@ function safeLink(url, text, className) {
     if (text) el.textContent = text;
     if (className) el.className = className;
     return el;
+}
+
+function capitalize(text) {
+    return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function plural(n, word) {

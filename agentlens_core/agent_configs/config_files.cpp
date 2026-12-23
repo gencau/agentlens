@@ -7,17 +7,19 @@
 
 ConfigFileCollection findConfigs(const std::filesystem::path& root)
 {
-    ConfigFileCollection configs;
+    // First all the files, since finding plugins needs the whole list.
+    std::vector<std::filesystem::path> files;
     for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) 
     {
         if (entry.is_regular_file()) 
-        {
-            auto relativePath = entry.path().lexically_relative(root);
-            if (auto type = classifyConfig(relativePath)) 
-            {
-                configs.addConfig({relativePath, type.value(), entry.file_size()});
-            }
-        }
+            files.push_back(entry.path().lexically_relative(root));
+    }
+    const std::map<std::filesystem::path, ConfigType> types = classifyConfigs(files);
+
+    ConfigFileCollection configs;
+    for (const auto& [relativePath, type] : types)
+    {
+        configs.addConfig({relativePath, type, std::filesystem::file_size(root / relativePath)});
     }
     return configs;
 }

@@ -3,9 +3,12 @@
 #include <string_view>
 #include <optional>
 #include <filesystem>
+#include <vector>
+#include <map>
     
 // Configuration types. Settings can also contain hooks.
-// All others are only one type.
+// All others are only one type, except Plugin: everything inside a Claude Code plugin
+// or Gemini CLI extension, whatever it is, since it is packaged to be installed elsewhere.
 enum class ConfigType {
     Context,
     Command,
@@ -14,7 +17,8 @@ enum class ConfigType {
     Settings,
     Hook,
     Rule,
-    MCP
+    MCP,
+    Plugin
 };
 
 constexpr std::string_view toString(ConfigType t) {
@@ -27,6 +31,7 @@ constexpr std::string_view toString(ConfigType t) {
         case ConfigType::Hook:     return "Hook";
         case ConfigType::Rule:     return "Rule";
         case ConfigType::MCP:      return "MCP";
+        case ConfigType::Plugin:   return "Plugin";
     }
     return "Unknown";
 }
@@ -34,11 +39,16 @@ constexpr std::string_view toString(ConfigType t) {
 constexpr std::optional<ConfigType> configTypeFromString(std::string_view t)
 {
     for (ConfigType type : {ConfigType::Context, ConfigType::Command, ConfigType::Subagent, ConfigType::Skill,
-                            ConfigType::Settings, ConfigType::Hook, ConfigType::Rule, ConfigType::MCP})
+                            ConfigType::Settings, ConfigType::Hook, ConfigType::Rule, ConfigType::MCP, ConfigType::Plugin})
         if (toString(type) == t)
             return type;
     return std::nullopt;
 }
 
-std::optional<ConfigType> classifyConfig(
-    const std::filesystem::path& path);
+// Classify a single configuration file
+std::optional<ConfigType> classifyConfig(const std::filesystem::path& path);
+
+// Classify configuration files given a list of paths
+std::map<std::filesystem::path, ConfigType> 
+    classifyConfigs(const std::vector<std::filesystem::path>& paths);
+
