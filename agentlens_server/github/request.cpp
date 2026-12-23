@@ -17,6 +17,10 @@ static constexpr int REPOS_PER_PAGE = 100;
 // Max owner characters
 static constexpr int MAX_OWNER_CHARS = 39;
 
+// Commit pagination
+static constexpr int MAX_COMMIT_PAGES = 5;
+static constexpr int COMMITS_PER_PAGE = 100;
+
 static bool isResponseValid(const Result& res, GitHubResponse& response)
 {
     if (!res)
@@ -219,22 +223,48 @@ std::tuple<GitHubResponse,FileCommits> getGitHubCommits(const std::string& repo_
     Client client(GITHUB_API_PREFIX);
     initGitHubClient(client);
 
-    auto res = client.Get("/repos/" + repo_string + "/commits?path=" + path + "&sha=" + sha);
+    int page = 1;
 
     GitHubResponse response;
     FileCommits commits;
-    bool valid = isResponseValid(res, response);
-    if (valid)
+    commits.complete = true;
+
+    for (; page <= MAX_COMMIT_PAGES; ++page)
     {
-        if (response.body.is_array())
+        Params params{
+            {"sha", sha},
+            {"path", path},
+            {"per_page", std::to_string(COMMITS_PER_PAGE)},
+            {"page", std::to_string(page)}
+        };
+        auto res = client.Get("/repos/" + repo_string + "/commits", 
+                              params, Headers{});
+
+        if (!isResponseValid(res, response))
         {
-            commits.commits = parseGitHubCommits(response.body);
-            commits.complete = true; // for now, change when we have pagination
+            commits.complete = false;
+            if (commits.commits.empty()) // no commits at all
+                return {response, commits};
+            break;
         }
-        else
-        {
+        if (!response.body.is_array())
             return {GitHubResponse::failure(502, "GitHub returned an invalid response."), commits};
-        }
+
+        std::vector<GitHubCommit> pageCommits = parseGitHubCommits(response.body);
+        commits.commits.insert(commits.commits.end(),
+                               pageCommits.begin(),
+                               pageCommits.end());
+
+        bool hasNextPage = res->get_header_value("Link").find("rel=\"next\"") != std::string::npos;
+        if (!hasNextPage)
+            break;
+
+        if (page == MAX_COMMIT_PAGES)
+            commits.complete = false; // there are more commits!
     }
+
+    response.responseStatus = 200;
+    response.body = nullptr;
+
     return {response, commits};
 }
