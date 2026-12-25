@@ -1,5 +1,6 @@
 #include "../agent_configs/config_files.h"
 #include "../agent_configs/config_types.h"
+#include "../json/parser.h"
 #include <fstream>
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -149,6 +150,122 @@ TEST_F(TempDirectoryFixture, TestTraversalFindsPluginFiles) {
 
     EXPECT_EQ(configs.getConfigs().count(ConfigFile("commands/review.md", ConfigType::Context, 0)), 0);
     EXPECT_EQ(configs.getConfigs().count(ConfigFile("plugins/legal/README.md", ConfigType::Context, 0)), 0);
+}
+
+// CLAUDE.md as a link to AGENTS.md is a common way to keep one set of instructions.
+TEST_F(TempDirectoryFixture, TestTraversalMarksSymlinks) {
+    createFile("AGENTS.md");
+    std::filesystem::create_symlink("AGENTS.md", tempDir / "CLAUDE.md");
+
+    ConfigFileCollection configs = findConfigs(tempDir);
+    ASSERT_EQ(configs.getConfigs().size(), 2);
+
+    auto it = configs.getConfigs().find(ConfigFile("CLAUDE.md", ConfigType::Context, 0));
+    ASSERT_NE(it, configs.getConfigs().end());
+    EXPECT_TRUE(it->isSymlink());
+    EXPECT_EQ(it->getSize(), std::string("AGENTS.md").size());   // like GitHub: the link's target path
+    EXPECT_EQ(it->getSymlinkTarget(), "AGENTS.md");
+
+    it = configs.getConfigs().find(ConfigFile("AGENTS.md", ConfigType::Context, 0));
+    ASSERT_NE(it, configs.getConfigs().end());
+    EXPECT_FALSE(it->isSymlink());
+    EXPECT_EQ(it->getSize(), 1u);
+}
+
+TEST(TreeParserTest, ReadsSymlinksFromTheGitMode) {
+    const nlohmann::json tree = nlohmann::json::parse(R"({"tree": [
+        {"path": "AGENTS.md", "mode": "100644", "type": "blob", "size": 120, "sha": "a1b2"},
+        {"path": "CLAUDE.md", "mode": "120000", "type": "blob", "size": 9, "sha": "c3d4"},
+        {"path": "docs",      "mode": "040000", "type": "tree"}
+    ]})");
+
+    const std::vector<GitHubTreeFile> files = parseFilesFromJson(tree);
+    ASSERT_EQ(files.size(), 2);   // folders are skipped
+    EXPECT_EQ(files[0].path, "AGENTS.md");
+    EXPECT_FALSE(files[0].isSymlink);
+    EXPECT_EQ(files[1].path, "CLAUDE.md");
+    EXPECT_TRUE(files[1].isSymlink);
+    EXPECT_EQ(files[0].blobSha, "a1b2");
+    EXPECT_EQ(files[1].blobSha, "c3d4");
+}
+
+TEST(ConfigFilesTest, SymlinkIsSavedAndReadBack) {
+    ConfigFileCollection configs;
+    configs.addConfig(ConfigFile("AGENTS.md", ConfigType::Context, 120));
+    configs.addConfig(ConfigFile("CLAUDE.md", ConfigType::Context, 9, true));
+
+    const nlohmann::json j = configs.getConfigs();   // uses to_json for each file
+    std::optional<ConfigFileCollection> readBack = from_json(j);
+    ASSERT_TRUE(readBack.has_value());
+
+    auto it = readBack->getConfigs().find(ConfigFile("CLAUDE.md", ConfigType::Context, 0));
+    ASSERT_NE(it, readBack->getConfigs().end());
+    EXPECT_TRUE(it->isSymlink());
+    it = readBack->getConfigs().find(ConfigFile("AGENTS.md", ConfigType::Context, 0));
+    ASSERT_NE(it, readBack->getConfigs().end());
+    EXPECT_FALSE(it->isSymlink());
+}
+
+TEST(ConfigFilesTest, AgentsAreSavedAndReadBack) {
+    ConfigFileCollection configs;
+    configs.addConfig(ConfigFile("CLAUDE.md", ConfigType::Context, 9, false,
+                                 Agent::Claude, Agent::Claude | Agent::Copilot));
+
+    const nlohmann::json j = configs.getConfigs();
+    EXPECT_EQ(j[0]["written_for"], nlohmann::json::parse(R"(["Claude"])"));
+    EXPECT_EQ(j[0]["read_by"], nlohmann::json::parse(R"(["Claude", "Copilot"])"));
+
+    std::optional<ConfigFileCollection> readBack = from_json(j);
+    ASSERT_TRUE(readBack.has_value());
+    EXPECT_EQ(readBack->getConfigs().begin()->getWrittenFor(), Agent::Claude);
+    EXPECT_EQ(readBack->getConfigs().begin()->getReadBy(), Agent::Claude | Agent::Copilot);
+
+    // Old snapshots have no agents; an unknown name means a corrupt file.
+    const nlohmann::json old = nlohmann::json::parse(R"([{"path": "CLAUDE.md", "type": "Context", "size": 9}])");
+    ASSERT_TRUE(from_json(old).has_value());
+    EXPECT_EQ(from_json(old)->getConfigs().begin()->getReadBy(), 0u);
+    const nlohmann::json bad = nlohmann::json::parse(R"([{"path": "CLAUDE.md", "type": "Context", "size": 9, "read_by": ["Clippy"]}])");
+    EXPECT_FALSE(from_json(bad).has_value());
+}
+
+TEST(ConfigFilesTest, BlobShaIsSavedAndReadBack) {
+    ConfigFileCollection configs;
+    configs.addConfig(ConfigFile("AGENTS.md", ConfigType::Context, 120, false, 0, 0, "a1b2"));
+    const nlohmann::json j = configs.getConfigs();
+    EXPECT_EQ(j[0]["blob_sha"], "a1b2");
+
+    std::optional<ConfigFileCollection> readBack = from_json(j);
+    ASSERT_TRUE(readBack.has_value());
+    EXPECT_EQ(readBack->getConfigs().begin()->getBlobSha(), "a1b2");
+
+    const nlohmann::json old = nlohmann::json::parse(R"([{"path": "AGENTS.md", "type": "Context", "size": 9}])");
+    EXPECT_EQ(from_json(old)->getConfigs().begin()->getBlobSha(), "");
+}
+
+TEST(ConfigFilesTest, SymlinkTargetIsSavedAndReadBack) {
+    ConfigFile link("CLAUDE.md", ConfigType::Context, 9, true);
+    link.setSymlinkTarget("AGENTS.md");
+    ConfigFileCollection configs;
+    configs.addConfig(link);
+    const nlohmann::json j = configs.getConfigs();
+    EXPECT_EQ(j[0]["symlink_target"], "AGENTS.md");
+
+    std::optional<ConfigFileCollection> readBack = from_json(j);
+    ASSERT_TRUE(readBack.has_value());
+    EXPECT_EQ(readBack->getConfigs().begin()->getSymlinkTarget(), "AGENTS.md");
+
+    const nlohmann::json old = nlohmann::json::parse(R"([{"path": "CLAUDE.md", "type": "Context", "size": 9, "symlink": true}])");
+    EXPECT_EQ(from_json(old)->getConfigs().begin()->getSymlinkTarget(), "");
+}
+
+TEST(ConfigFilesTest, OldSnapshotsWithoutSymlinkReadAsFiles) {
+    const nlohmann::json old = nlohmann::json::parse(R"([{"path": "CLAUDE.md", "type": "Context", "size": 9}])");
+    std::optional<ConfigFileCollection> configs = from_json(old);
+    ASSERT_TRUE(configs.has_value());
+    EXPECT_FALSE(configs->getConfigs().begin()->isSymlink());
+
+    const nlohmann::json bad = nlohmann::json::parse(R"([{"path": "CLAUDE.md", "type": "Context", "size": 9, "symlink": "yes"}])");
+    EXPECT_FALSE(from_json(bad).has_value());
 }
 
 TEST(ConfigFilesTest, TestUnique) {
@@ -310,7 +427,7 @@ TEST(ConfigTypeTest, TestMcpFiles) {
 // count() == 0 means the path is not configuration.
 
 TEST(ConfigTypeTest, TestClaudePluginFiles) {
-    const std::map<std::filesystem::path, ConfigType> configs = classifyConfigs({
+    const std::map<std::filesystem::path, ClassifiedConfig> configs = classifyConfigs({
         "plugins/legal/.claude-plugin/plugin.json",
         ".claude-plugin/marketplace.json",
         "plugins/legal/commands/review.md",
@@ -326,13 +443,13 @@ TEST(ConfigTypeTest, TestClaudePluginFiles) {
         ".claude/commands/review.md",
     });
 
-    EXPECT_EQ(configs.at("plugins/legal/.claude-plugin/plugin.json"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at(".claude-plugin/marketplace.json"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("plugins/legal/commands/review.md"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("plugins/legal/agents/contracts.md"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("plugins/legal/skills/nda/SKILL.md"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("plugins/legal/hooks/hooks.json"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("plugins/legal/.mcp.json"), ConfigType::Plugin);  // not MCP
+    EXPECT_EQ(configs.at("plugins/legal/.claude-plugin/plugin.json").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at(".claude-plugin/marketplace.json").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("plugins/legal/commands/review.md").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("plugins/legal/agents/contracts.md").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("plugins/legal/skills/nda/SKILL.md").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("plugins/legal/hooks/hooks.json").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("plugins/legal/.mcp.json").type, ConfigType::Plugin);  // not MCP
 
     // Not plugin files: outside the plugin, or not at the top of it.
     EXPECT_EQ(configs.count("plugins/legal/README.md"), 0);
@@ -341,12 +458,12 @@ TEST(ConfigTypeTest, TestClaudePluginFiles) {
     EXPECT_EQ(configs.count("commands/review.md"), 0);
 
     // The project's own configuration next to the plugin keeps its type.
-    EXPECT_EQ(configs.at("CLAUDE.md"), ConfigType::Context);
-    EXPECT_EQ(configs.at(".claude/commands/review.md"), ConfigType::Command);
+    EXPECT_EQ(configs.at("CLAUDE.md").type, ConfigType::Context);
+    EXPECT_EQ(configs.at(".claude/commands/review.md").type, ConfigType::Command);
 }
 
 TEST(ConfigTypeTest, TestGeminiExtensionAtRepositoryRoot) {
-    const std::map<std::filesystem::path, ConfigType> configs = classifyConfigs({
+    const std::map<std::filesystem::path, ClassifiedConfig> configs = classifyConfigs({
         "gemini-extension.json",
         "GEMINI.md",
         "commands/deploy/staging.toml",
@@ -354,14 +471,14 @@ TEST(ConfigTypeTest, TestGeminiExtensionAtRepositoryRoot) {
         ".gemini/commands/deploy.toml",
     });
 
-    EXPECT_EQ(configs.at("gemini-extension.json"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("GEMINI.md"), ConfigType::Plugin);            // not Context
-    EXPECT_EQ(configs.at("commands/deploy/staging.toml"), ConfigType::Plugin);
+    EXPECT_EQ(configs.at("gemini-extension.json").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("GEMINI.md").type, ConfigType::Plugin);            // not Context
+    EXPECT_EQ(configs.at("commands/deploy/staging.toml").type, ConfigType::Plugin);
 
     // A GEMINI.md deeper in the repository is ordinary context.
-    EXPECT_EQ(configs.at("src/GEMINI.md"), ConfigType::Context);
+    EXPECT_EQ(configs.at("src/GEMINI.md").type, ConfigType::Context);
     // The repository's own .gemini folder is not the extension's.
-    EXPECT_EQ(configs.at(".gemini/commands/deploy.toml"), ConfigType::Command);
+    EXPECT_EQ(configs.at(".gemini/commands/deploy.toml").type, ConfigType::Command);
 
     // Without the extension's manifest, its folders are ordinary folders.
     EXPECT_FALSE(classifyConfig("commands/deploy/staging.toml").has_value());
@@ -370,15 +487,15 @@ TEST(ConfigTypeTest, TestGeminiExtensionAtRepositoryRoot) {
 
 TEST(ConfigTypeTest, TestPlainPluginJsonNeedsPluginFiles) {
     // Agent Plugins format: a plugin.json with a skill next to it is a plugin...
-    const std::map<std::filesystem::path, ConfigType> plugin = classifyConfigs({
+    const std::map<std::filesystem::path, ClassifiedConfig> plugin = classifyConfigs({
         "plugins/review/plugin.json",
         "plugins/review/skills/review/SKILL.md",
     });
-    EXPECT_EQ(plugin.at("plugins/review/plugin.json"), ConfigType::Plugin);
-    EXPECT_EQ(plugin.at("plugins/review/skills/review/SKILL.md"), ConfigType::Plugin);
+    EXPECT_EQ(plugin.at("plugins/review/plugin.json").type, ConfigType::Plugin);
+    EXPECT_EQ(plugin.at("plugins/review/skills/review/SKILL.md").type, ConfigType::Plugin);
 
     // ...but a plugin.json alone is something else, e.g. a Grafana plugin.
-    const std::map<std::filesystem::path, ConfigType> grafana = classifyConfigs({
+    const std::map<std::filesystem::path, ClassifiedConfig> grafana = classifyConfigs({
         "src/plugin.json",
         "src/module.ts",
     });
@@ -386,7 +503,7 @@ TEST(ConfigTypeTest, TestPlainPluginJsonNeedsPluginFiles) {
 }
 
 TEST(ConfigTypeTest, TestEachPluginManifestFindsItsPlugin) {
-    const std::map<std::filesystem::path, ConfigType> configs = classifyConfigs({
+    const std::map<std::filesystem::path, ClassifiedConfig> configs = classifyConfigs({
         "codex/.codex-plugin/plugin.json",
         "codex/commands/a.md",
         "copilot/.github/plugin/plugin.json",
@@ -400,16 +517,16 @@ TEST(ConfigTypeTest, TestEachPluginManifestFindsItsPlugin) {
         "both/commands/a.md",
     });
 
-    EXPECT_EQ(configs.at("codex/commands/a.md"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("copilot/commands/a.md"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("old-copilot/commands/a.md"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("cursor/commands/a.md"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("both/commands/a.md"), ConfigType::Plugin);
+    EXPECT_EQ(configs.at("codex/commands/a.md").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("copilot/commands/a.md").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("old-copilot/commands/a.md").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("cursor/commands/a.md").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("both/commands/a.md").type, ConfigType::Plugin);
     EXPECT_EQ(configs.size(), 11);   // every file above is part of a plugin
 }
 
 TEST(ConfigTypeTest, TestCodexAndCopilotPluginFiles) {
-    const std::map<std::filesystem::path, ConfigType> configs = classifyConfigs({
+    const std::map<std::filesystem::path, ClassifiedConfig> configs = classifyConfigs({
         "plugin/.codex-plugin/plugin.json",
         "plugin/.github/plugin/plugin.json",
         "plugin/agents/reviewer.agent.md",
@@ -424,19 +541,110 @@ TEST(ConfigTypeTest, TestCodexAndCopilotPluginFiles) {
         "plugin/docs/hooks.json",
     });
 
-    EXPECT_EQ(configs.at("plugin/.codex-plugin/plugin.json"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("plugin/.github/plugin/plugin.json"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("plugin/agents/reviewer.agent.md"), ConfigType::Plugin);  // Copilot
-    EXPECT_EQ(configs.at("plugin/hooks.json"), ConfigType::Plugin);                // Copilot
-    EXPECT_EQ(configs.at("plugin/mcp.json"), ConfigType::Plugin);                  // Agent Plugins
-    EXPECT_EQ(configs.at("plugin/.github/mcp.json"), ConfigType::Plugin);          // not MCP
-    EXPECT_EQ(configs.at("plugin/lsp.json"), ConfigType::Plugin);
-    EXPECT_EQ(configs.at("plugin/.app.json"), ConfigType::Plugin);                 // Codex
-    EXPECT_EQ(configs.at("plugin/SKILL.md"), ConfigType::Plugin);                  // Copilot
-    EXPECT_EQ(configs.at("plugin/com.github.copilot/rules/style.md"), ConfigType::Plugin);
+    EXPECT_EQ(configs.at("plugin/.codex-plugin/plugin.json").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("plugin/.github/plugin/plugin.json").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("plugin/agents/reviewer.agent.md").type, ConfigType::Plugin);  // Copilot
+    EXPECT_EQ(configs.at("plugin/hooks.json").type, ConfigType::Plugin);                // Copilot
+    EXPECT_EQ(configs.at("plugin/mcp.json").type, ConfigType::Plugin);                  // Agent Plugins
+    EXPECT_EQ(configs.at("plugin/.github/mcp.json").type, ConfigType::Plugin);          // not MCP
+    EXPECT_EQ(configs.at("plugin/lsp.json").type, ConfigType::Plugin);
+    EXPECT_EQ(configs.at("plugin/.app.json").type, ConfigType::Plugin);                 // Codex
+    EXPECT_EQ(configs.at("plugin/SKILL.md").type, ConfigType::Plugin);                  // Copilot
+    EXPECT_EQ(configs.at("plugin/com.github.copilot/rules/style.md").type, ConfigType::Plugin);
 
     EXPECT_EQ(configs.count("plugin/assets/icon.png"), 0);
     EXPECT_EQ(configs.count("plugin/docs/hooks.json"), 0);
+}
+
+TEST(ConfigTypeTest, TestAgentsOfEachFile) {
+    const std::map<std::filesystem::path, ClassifiedConfig> configs = classifyConfigs({
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".claude/commands/review.md",
+        ".github/copilot-instructions.md",
+        ".agents/skills/deploy/SKILL.md",
+        ".codex/hooks.json",
+        ".mcp.json",
+    });
+
+    // Open standards are written for no single agent.
+    EXPECT_EQ(configs.at("AGENTS.md").writtenFor, 0u);
+    EXPECT_EQ(configs.at("AGENTS.md").readBy, Agent::Codex | Agent::Copilot | Agent::Cursor);
+    EXPECT_EQ(configs.at(".agents/skills/deploy/SKILL.md").writtenFor, 0u);
+    EXPECT_EQ(configs.at(".agents/skills/deploy/SKILL.md").readBy,
+              Agent::Codex | Agent::Gemini | Agent::Copilot | Agent::Cursor);
+    // Neither is .mcp.json: Claude and Copilot CLI both read it, in the common "mcpServers" format.
+    EXPECT_EQ(configs.at(".mcp.json").writtenFor, 0u);
+    EXPECT_EQ(configs.at(".mcp.json").readBy, Agent::Claude | Agent::Copilot);
+
+    // Claude's formats, which other agents also read.
+    EXPECT_EQ(configs.at("CLAUDE.md").writtenFor, Agent::Claude);
+    EXPECT_EQ(configs.at("CLAUDE.md").readBy, Agent::Claude | Agent::Copilot | Agent::Cursor);
+    EXPECT_EQ(configs.at(".claude/commands/review.md").writtenFor, Agent::Claude);
+    EXPECT_EQ(configs.at(".claude/commands/review.md").readBy, Agent::Claude | Agent::Copilot);
+
+    EXPECT_EQ(configs.at(".github/copilot-instructions.md").writtenFor, Agent::Copilot);
+    EXPECT_EQ(configs.at(".github/copilot-instructions.md").readBy, Agent::Copilot);
+    EXPECT_EQ(configs.at(".codex/hooks.json").writtenFor, Agent::Codex);
+}
+
+TEST(ConfigTypeTest, TestPluginAgentsComeFromItsManifests) {
+    const std::map<std::filesystem::path, ClassifiedConfig> configs = classifyConfigs({
+        "both/.claude-plugin/plugin.json",
+        "both/.codex-plugin/plugin.json",
+        "both/commands/review.md",          // for Claude and Codex, from the two manifests
+        "codex/.codex-plugin/plugin.json",
+        "codex/commands/review.md",         // only Codex
+        "standard/plugin.json",
+        "standard/skills/review/SKILL.md",  // the open Agent Plugins format
+        "extension/gemini-extension.json",
+        "extension/GEMINI.md",              // only Gemini
+    });
+
+    EXPECT_EQ(configs.at("both/commands/review.md").writtenFor, Agent::Claude | Agent::Codex);
+    EXPECT_EQ(configs.at("both/commands/review.md").readBy, Agent::Claude | Agent::Codex | Agent::Copilot);
+    EXPECT_EQ(configs.at("codex/commands/review.md").writtenFor, Agent::Codex);
+    EXPECT_EQ(configs.at("codex/commands/review.md").readBy, Agent::Codex);
+    EXPECT_EQ(configs.at("standard/skills/review/SKILL.md").writtenFor, 0u);
+    EXPECT_EQ(configs.at("standard/skills/review/SKILL.md").readBy, Agent::Codex | Agent::Copilot);
+    EXPECT_EQ(configs.at("extension/GEMINI.md").writtenFor, Agent::Gemini);
+}
+
+TEST(ConfigTypeTest, TestAgentNames) {
+    EXPECT_TRUE(agentNames(0).empty());
+    // Always in the same order, whatever order the bits were combined in.
+    const std::vector<std::string_view> expected = {"Claude", "Copilot", "Cursor"};
+    EXPECT_EQ(agentNames(Agent::Cursor | Agent::Claude | Agent::Copilot), expected);
+
+    EXPECT_EQ(agentFromString("Gemini"), Agent::Gemini);
+    EXPECT_FALSE(agentFromString("gemini").has_value());   // names are exact
+}
+
+TEST(ConfigTypeTest, TestCursorFiles) {
+    EXPECT_EQ(classifyConfig(".cursorrules"), ConfigType::Context);                    // older single file
+    EXPECT_EQ(classifyConfig(".cursor/rules/react.mdc"), ConfigType::Rule);
+    EXPECT_EQ(classifyConfig(".cursor/rules/frontend/components.mdc"), ConfigType::Rule);  // subfolders allowed
+    EXPECT_EQ(classifyConfig("packages/web/.cursor/rules/api.mdc"), ConfigType::Rule);
+    EXPECT_EQ(classifyConfig(".cursor/commands/release.md"), ConfigType::Command);
+    EXPECT_EQ(classifyConfig(".cursor/agents/reviewer.md"), ConfigType::Subagent);
+    EXPECT_EQ(classifyConfig(".cursor/skills/deploy/SKILL.md"), ConfigType::Skill);
+    EXPECT_EQ(classifyConfig(".cursor/hooks.json"), ConfigType::Hook);
+    EXPECT_EQ(classifyConfig(".cursor/mcp.json"), ConfigType::MCP);
+    EXPECT_EQ(classifyConfig(".cursor/permissions.json"), ConfigType::Settings);
+    EXPECT_EQ(classifyConfig(".cursor/environment.json"), ConfigType::Settings);
+    EXPECT_EQ(classifyConfig(".cursorignore"), ConfigType::Settings);
+
+    EXPECT_FALSE(classifyConfig(".cursor/rules/notes.md").has_value());     // only .mdc are rules
+    EXPECT_FALSE(classifyConfig(".cursor/hooks/format.sh").has_value());    // a hook's script, not configuration
+
+    const std::map<std::filesystem::path, ClassifiedConfig> configs = classifyConfigs({
+        ".cursor/rules/react.mdc",
+        ".claude/agents/reviewer.md",
+    });
+    EXPECT_EQ(configs.at(".cursor/rules/react.mdc").writtenFor, Agent::Cursor);
+    EXPECT_EQ(configs.at(".cursor/rules/react.mdc").readBy, Agent::Cursor);
+    // Cursor also loads Claude's subagents.
+    EXPECT_EQ(configs.at(".claude/agents/reviewer.md").readBy, Agent::Claude | Agent::Copilot | Agent::Cursor);
 }
 
 TEST(ConfigTypeTest, TestMarketplaceFiles) {

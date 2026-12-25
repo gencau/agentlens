@@ -118,7 +118,7 @@ form.addEventListener("submit", async (event) => {
     const repo = input.value.trim();
 
     button.disabled = true;
-    showMessage("Analyzing " + repo + "…");
+    results.replaceChildren(waiting("Analyzing " + repo + "… A large repository can take a while the first time.", false));
     try {
         showResults(await getJson("/api/analyze?repo=" + encodeURIComponent(repo)));
     } catch (err) {
@@ -151,8 +151,61 @@ async function getJson(url) {
     return data;
 }
 
-function showMessage(message) {
-    results.replaceChildren(element("p", message, "message"));
+// The animated agent and a line saying what we are waiting for. "small" is for the tabs.
+function waiting(text, small) {
+    const box = document.createElement("div");
+    box.className = small ? "waiting small" : "waiting message";
+    box.setAttribute("role", "status");
+    box.append(waitingAgent(), element("p", text, "waiting-text"));
+    return box;
+}
+
+// A small robot that walks in from the left, stops at each of three files and bends over it
+// to look through a magnifying glass (the file lights up), then walks out on the right.
+// Decorative: the text next to it says what is happening.
+function waitingAgent() {
+    const svg = svgElement("svg", { class: "waiting-agent", viewBox: "0 0 160 64", width: 160, height: 64,
+                                    "aria-hidden": "true" });
+    svg.appendChild(svgElement("line", { x1: 0, y1: 60.5, x2: 160, y2: 60.5, class: "waiting-ground" }));
+
+    // Files standing on the ground, their centers 45 apart: x = 41, 86, 131.
+    for (let i = 0; i < 3; i++) {
+        const x = 30 + i * 45;
+        const file = svgElement("g", { class: "waiting-file file-" + i });
+        file.appendChild(svgElement("rect", { x: x, y: 32, width: 22, height: 28, rx: 2.5, class: "waiting-card" }));
+        for (let line = 0; line < 3; line++) {
+            const width = line === 2 ? 8 : 14;
+            file.appendChild(svgElement("rect", { x: x + 4, y: 38 + line * 6, width: width, height: 2, rx: 1,
+                                                  class: "waiting-line" }));
+        }
+        svg.appendChild(file);
+    }
+
+    // The robot, facing right. Its glass is centered at x = 24, so it is over a file when the
+    // walker is moved by (file center - 24).
+    // The upper body (body, head and arm) bends forward around the hips, at (8.5, 47).
+    const walker = svgElement("g", { class: "waiting-walker" });
+    const robot = svgElement("g", { class: "waiting-robot" });
+    robot.append(
+        svgElement("line", { x1: 6, y1: 47, x2: 6, y2: 59, class: "waiting-stroke waiting-leg leg-back" }),
+        svgElement("line", { x1: 11, y1: 47, x2: 11, y2: 59, class: "waiting-stroke waiting-leg leg-front" }));
+    // The arm is drawn first, so the glass is behind the head: on the far side, facing the file.
+    const arm = svgElement("g", { class: "waiting-arm" });
+    arm.append(svgElement("line", { x1: 13, y1: 40, x2: 19.5, y2: 38, class: "waiting-stroke" }),
+               svgElement("circle", { cx: 24, cy: 35, r: 5.5, class: "waiting-glass" }));
+    const upper = svgElement("g", { class: "waiting-upper" });
+    upper.append(
+        arm,
+        svgElement("rect", { x: 2, y: 34, width: 13, height: 14, rx: 3, class: "waiting-face" }),
+        svgElement("line", { x1: 8, y1: 15, x2: 8, y2: 20, class: "waiting-stroke" }),
+        svgElement("circle", { cx: 8, cy: 14, r: 1.8, class: "waiting-antenna" }),
+        svgElement("rect", { x: 0, y: 20, width: 17, height: 14, rx: 4, class: "waiting-face" }),
+        svgElement("rect", { x: 8, y: 24.5, width: 2.2, height: 3.5, rx: 1.1, class: "waiting-eye" }),
+        svgElement("rect", { x: 12.5, y: 24.5, width: 2.2, height: 3.5, rx: 1.1, class: "waiting-eye" }));
+    robot.appendChild(upper);
+    walker.appendChild(robot);
+    svg.appendChild(walker);
+    return svg;
 }
 
 function showError(message) {
@@ -180,7 +233,18 @@ function typeSwatch(type) {
     return swatch;
 }
 
+// The commit the shown results are about (from /api/analyze). The other requests send it
+// back: the branch may have moved on since, and they must describe the same files.
+let analyzed = { repo: "", sha: "" };
+
+// "repo=owner%2Frepo&sha=<commit>", or just the repo when its commit isn't known.
+function repoQuery(repo) {
+    const sha = analyzed.repo === repo ? analyzed.sha : "";
+    return "repo=" + encodeURIComponent(repo) + (sha ? "&sha=" + encodeURIComponent(sha) : "");
+}
+
 function showResults(data) {
+    analyzed = { repo: data.repository || "", sha: typeof data.sha === "string" ? data.sha : "" };
     const files = data.files || [];
     const groups = groupByType(files);
     const analytics = isObject(data.analytics) ? data.analytics : {};
@@ -188,11 +252,11 @@ function showResults(data) {
 
     if (data.complete === false) {
         children.push(element("p",
-            "GitHub truncated the file tree for this repository, so some files may be missing.",
+            "This repository's file tree is too large to list completely, so some files may be missing.",
             "notice"));
     }
 
-    children.push(buildAnalytics(analytics, files, groups));
+    children.push(buildAnalytics(analytics, files, groups, data.repository, data.branch));
     maintenanceOpen = false;   // it fetches when opened, so each analysis starts closed
     children.push(buildMaintenance(data.repository, files));
 
@@ -236,7 +300,200 @@ function buildSummary(data, files) {
         cardToggle("maintenance-toggle", "maintenance-card", "icon-maintenance", "Maintenance",
                    maintenanceOpen, () => setMaintenanceOpen(!maintenanceOpen, data.repository)));
     summary.appendChild(actions);
+
+    // The agents get a line of their own under the name, then the list a chip opens.
+    const agents = agentChips(files);
+    if (agents) summary.append(agents.rows, agents.panel);
     return summary;
+}
+
+// Same order as the server's Agent bits (config_types.h).
+const AGENT_ORDER = ["Claude", "Codex", "Gemini", "Copilot", "Cursor"];
+
+// One chip per agent the repo uses, counting every file that agent loads. An agent is
+// "used" when at least one file is in its own format (written_for): most agents can read
+// CLAUDE.md or AGENTS.md, so that alone doesn't say anything. Its files are its own ones
+// plus shared ones: written for another agent, or in a shared format no single agent owns
+// (AGENTS.md, .agents/skills, .mcp.json, ...). A repo with only such files gets one "Shared format"
+// chip instead. Each chip is a button that lists its files in a panel below the summary;
+// pressing it again closes the list. Returns {rows, panel}, or null when no file lists
+// agents (an older snapshot).
+function agentChips(files) {
+    const own = new Map();      // agent -> files in its own format
+    const shared = new Map();   // agent -> other files it loads too
+    const standard = [];
+    for (const file of files) {
+        const forAgents = Array.isArray(file.written_for) ? file.written_for : [];
+        const readBy = Array.isArray(file.read_by) ? file.read_by : [];
+        if (readBy.length === 0) continue;
+        if (forAgents.length === 0) standard.push(file);
+        for (const agent of forAgents) addTo(own, agent, file);
+        for (const agent of readBy) {
+            if (!forAgents.includes(agent)) addTo(shared, agent, file);
+        }
+    }
+    if (own.size === 0 && standard.length === 0) return null;
+
+    const panel = document.createElement("section");
+    panel.className = "agent-files";
+    panel.id = "agent-files";
+    panel.hidden = true;
+
+    // The pressed chip, if any. Only one list is open at a time.
+    let pressed = null;
+    function toggle(chip, title, sections) {
+        if (pressed) pressed.setAttribute("aria-pressed", "false");
+        if (pressed === chip) {
+            pressed = null;
+            panel.hidden = true;
+            panel.replaceChildren();
+            return;
+        }
+        pressed = chip;
+        chip.setAttribute("aria-pressed", "true");
+        panel.replaceChildren(...agentFileList(title, sections, () => {
+            toggle(chip);      // pressing the open chip again closes the list
+            chip.focus();
+        }));
+        panel.hidden = false;
+    }
+
+    const rows = document.createElement("div");
+    rows.className = "agent-rows";
+    const row = agentRow();
+    rows.appendChild(row);
+
+    if (own.size === 0) {
+        row.append(agentChip("Shared format", standard.length, null, null,
+                       plural(standard.length, "file") + " in a shared format read by several agents " +
+                       "(AGENTS.md, .agents/skills, .mcp.json, ...)",
+                       (chip) => toggle(chip, "Shared format", [{ heading: "", files: standard }])),
+                   element("span", "No agent-specific files", "agent-note"));
+        return { rows, panel };
+    }
+
+    // Most files in its own format first: the repo's main agent leads. sort() keeps
+    // AGENT_ORDER for agents with the same number.
+    const agents = inAgentOrder(own).sort((a, b) => b[1].length - a[1].length);
+    for (const [agent, ownFiles] of agents) {
+        const sharedFiles = shared.get(agent) || [];
+        const loads = ownFiles.length + sharedFiles.length;
+        row.appendChild(agentChip(agent, loads, ownFiles.length, sharedFiles.length,
+            agent + " loads " + plural(loads, "file") + ": " + ownFiles.length + " in its own format, " +
+            sharedFiles.length + " written for other agents or in a shared format",
+            (chip) => toggle(chip, "Loaded by " + agent, [
+                { heading: "Own format", files: ownFiles },
+                { heading: "Shared", files: sharedFiles },
+            ])));
+    }
+    return { rows, panel };
+}
+
+function addTo(map, key, value) {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(value);
+}
+
+// The agents line, starting with its label: the agent icon and "Agents".
+function agentRow() {
+    const row = document.createElement("div");
+    row.className = "chips agent-chips";
+    const label = document.createElement("span");
+    label.className = "agents-label";
+    label.append(icon("icon-agent"), "Agents");
+    row.appendChild(label);
+    return row;
+}
+
+// "Cursor  13 files  1 own · 12 shared", with a bar under it: own files (dark) against
+// shared ones (light). own and shared are null for "Shared format", which has neither.
+function agentChip(label, total, own, shared, title, onClick) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "agent-chip";
+    chip.title = title + ". Show them";
+    chip.setAttribute("aria-pressed", "false");
+    chip.setAttribute("aria-controls", "agent-files");
+
+    const line = document.createElement("span");
+    line.className = "agent-chip-line";
+    line.append(element("span", label, "agent-chip-name"),
+                element("span", plural(total, "file"), "agent-chip-count"));
+    if (shared > 0) line.appendChild(element("span", own + " own · " + shared + " shared", "agent-chip-detail"));
+    chip.appendChild(line);
+
+    if (own !== null) chip.appendChild(ownSharedBar(own, shared));
+    chip.addEventListener("click", () => onClick(chip));
+    return chip;
+}
+
+// Two segments as long as their counts. The chip's text already gives the numbers,
+// so screen readers skip it.
+function ownSharedBar(own, shared) {
+    const bar = document.createElement("span");
+    bar.className = "agent-bar";
+    bar.setAttribute("aria-hidden", "true");
+    for (const [count, kind] of [[own, "own"], [shared, "shared"]]) {
+        if (count === 0) continue;
+        const segment = document.createElement("span");
+        segment.className = "agent-bar-" + kind;
+        segment.style.flexGrow = String(count);
+        bar.appendChild(segment);
+    }
+    return bar;
+}
+
+// The panel's content: a heading with a close button, then each section ("Own format",
+// "Shared") with its files by type. A shared file also says whose format it is
+// ("Context · Claude"). Empty sections are left out. Long lists scroll after 8 rows.
+function agentFileList(title, sections, onClose) {
+    const header = document.createElement("div");
+    header.className = "agent-files-header";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "icon-button";
+    close.setAttribute("aria-label", "Close the list");
+    close.title = "Close";
+    close.appendChild(icon("icon-close"));
+    close.addEventListener("click", onClose);
+    let total = 0;
+    for (const section of sections) total += section.files.length;
+    header.append(element("h3", title + " · " + plural(total, "file")), close);
+
+    const list = document.createElement("ul");
+    list.className = "agent-file-list";
+    const items = [];
+    for (const section of sections) {
+        if (section.files.length === 0) continue;
+        if (section.heading) {
+            const heading = element("li", section.heading + " · " + section.files.length, "agent-file-group");
+            list.appendChild(heading);
+            items.push(heading);
+        }
+        for (const [type, typeFiles] of groupByType([...section.files])) {
+            for (const file of typeFiles) {
+                const item = document.createElement("li");
+                item.append(typeSwatch(type), pathLink(file), element("span", type + ownerOf(file, section), "agent-file-type"));
+                list.appendChild(item);
+                items.push(item);
+            }
+        }
+    }
+    return [header, scrollAfterRows(list, items, 8)];
+}
+
+// " · Claude" or " · shared format" for a shared file; nothing in other sections.
+function ownerOf(file, section) {
+    if (section.heading !== "Shared") return "";
+    const forAgents = Array.isArray(file.written_for) ? file.written_for : [];
+    return " · " + (forAgents.length > 0 ? forAgents.join(", ") : "shared format");
+}
+
+// The map's entries in AGENT_ORDER, then any agent the page doesn't know, alphabetically.
+function inAgentOrder(map) {
+    const known = AGENT_ORDER.filter((agent) => map.has(agent));
+    const others = [...map.keys()].filter((agent) => !AGENT_ORDER.includes(agent)).sort();
+    return [...known, ...others].map((agent) => [agent, map.get(agent)]);
 }
 
 function cardToggle(id, cardId, iconId, label, open, onClick) {
@@ -277,19 +534,45 @@ function cardShell(id, iconId, titleText, onClose) {
 }
 
 // ---- Maintenance patterns -------------------------------------------------------
-// GET /api/getcommits?repo=owner/repo (handleGetCommits in agentlens_server/core/endpoints.cpp):
+// GET /api/getcommits?repo=owner/repo&sha=<commit> (handleGetCommits in agentlens_server/core/endpoints.cpp):
 //   { "complete": bool,
-//     "files": { "<path>": { "complete": bool, "commits": [{ "sha": ..., "date": ... }, ...] }, ... } }
-// A file's "complete" is false when it has more commits than were fetched.
-// The request is sent each time the card is opened. File types come from the
-// analysis (data.files), matched by path.
+//     "files": { "<path>": { "status": ..., "complete": bool, "commits": [{ "sha": ..., "date": ... }, ...] }, ... } }
+// A file's "complete" is false when it has more commits than were fetched. Its status says
+// why: "truncated" (we stop after a set number of pages) or "interrupted" (GitHub stopped
+// answering; the server fetches it again on the next request).
+// The request is sent each time the card is opened (see getCommits). File types come
+// from the analysis (data.files), matched by path.
+
+// GET /api/getcommits for a repo. While a request for the same repo is still on its way,
+// it is shared: the Maintenance card and the Timeline tab can both ask, and the server
+// fetches the history from GitHub only once. Once it has answered, the next call sends a
+// new request (which picks up a history that was interrupted before).
+// Neither caller changes the reply, so sharing the same object is safe.
+let commitsInFlight = null;   // { query, promise }
+
+function getCommits(repo) {
+    const query = repoQuery(repo);   // the same repo at another commit is another request
+    if (commitsInFlight && commitsInFlight.query === query) return commitsInFlight.promise;
+
+    const entry = { query, promise: getJson("/api/getcommits?" + query) };
+    commitsInFlight = entry;
+    const done = () => {
+        if (commitsInFlight === entry) commitsInFlight = null;
+    };
+    entry.promise.then(done, done);
+    return entry.promise;
+}
 
 let maintenanceOpen = false;
+let maintenanceTab = 0;           // 0: Commits, 1: Context file co-evolution, 2: Code co-evolution,
+                                  // 3: References; kept between openings
 let maintenanceRequest = 0;       // id of the latest request; older replies are ignored
 let maintenanceTypes = new Map(); // path -> type, from the latest analysis
+let maintenanceFiles = new Map(); // path -> file (with its GitHub link), from the latest analysis
 
 function buildMaintenance(repo, files) {
     maintenanceTypes = new Map(files.map((f) => [f.path, f.type || "Other"]));
+    maintenanceFiles = new Map(files.map((f) => [f.path, f]));
     const card = cardShell("maintenance-card", "icon-maintenance", "Maintenance patterns", () => {
         setMaintenanceOpen(false, repo);
         document.getElementById("maintenance-toggle")?.focus();
@@ -314,12 +597,12 @@ async function loadMaintenance(repo) {
     const body = document.getElementById("maintenance-body");
     if (!body) return;
     const request = ++maintenanceRequest;
-    body.replaceChildren(note("Loading commits for " + repo + "…"));
+    body.replaceChildren(waiting("Loading commits for " + repo + "…", true));
 
     let content;
     try {
-        const data = await getJson("/api/getcommits?repo=" + encodeURIComponent(repo));
-        content = maintenanceContent(data);
+        const data = await getCommits(repo);
+        content = maintenanceContent(data, repo);
     } catch (err) {
         content = [element("p", err.message, "analytics-note error")];
     }
@@ -327,9 +610,11 @@ async function loadMaintenance(repo) {
     if (request === maintenanceRequest && body.isConnected) body.replaceChildren(...content);
 }
 
-// With more than one type, a row of type filters, then the view of the chosen type
-// (all files at first): see maintenanceView.
-function maintenanceContent(data) {
+// Notes about missing history first (they apply to both tabs), then two tabs:
+// Commits, with a row of type filters (when there is more than one type) over the view of
+// the chosen type (all files at first, see maintenanceView), and Context file
+// co-evolution, the mirrored context files (see mirrorSection).
+function maintenanceContent(data, repo) {
     const { commits, byFile } = readCommits(data);
     if (byFile.length === 0) return [note("No agent configuration files to look at.")];
     if (commits.length === 0) {
@@ -337,10 +622,12 @@ function maintenanceContent(data) {
     }
 
     const content = [];
-    if (data.complete !== true) {
+    const files = isObject(data.files) ? Object.values(data.files) : [];
+    if (files.some((file) => isObject(file) && file.status === "interrupted")) {
+        content.push(note("GitHub stopped answering before all the history was fetched. Reload to fetch the rest."));
+    } else if (data.complete !== true) {
         content.push(note("Some files have more commits than were fetched, so older activity may be missing."));
     }
-
     // A file added after the analysis has no type yet: it goes under "Other".
     for (const f of byFile) f.type = maintenanceTypes.get(f.path) || "Other";
     // Every type's chart starts at the repository's first commit, so they can be compared.
@@ -350,11 +637,568 @@ function maintenanceContent(data) {
     view.className = "maintenance-view";
     const showType = (type) => view.replaceChildren(...maintenanceView(commits, byFile, type, from));
 
+    const commitsPanel = document.createElement("div");
     const types = groupByType(byFile).map(([type, files]) => [type, files.length]);
-    if (types.length > 1) content.push(typeFilter(types, byFile.length, showType));
-    content.push(view);
+    if (types.length > 1) commitsPanel.appendChild(typeFilter(types, byFile.length, showType));
+    commitsPanel.appendChild(view);
     showType(null);
+
+    const mirrorsPanel = document.createElement("div");
+    mirrorsPanel.appendChild(mirrorSection(data.mirrors));
+
+    content.push(tabs("maintenance", [
+        { label: "Commits", panel: commitsPanel },
+        { label: "Context file co-evolution", panel: mirrorsPanel },
+        { label: "Code co-evolution", panel: codeEvolutionBox(repo) },
+        { label: "References", panel: referencesBox(repo) },
+    ], maintenanceTab, (i) => {
+        maintenanceTab = i;
+        loadTab(i);
+    }));
+    loadTab(maintenanceTab);   // the tab chosen last time
     return content;
+}
+
+// The last two tabs fetch their content the first time they show.
+function loadTab(i) {
+    if (i === 2) loadCodeEvolution();
+    if (i === 3) loadReferences();
+}
+
+// ---- Code co-evolution ------------------------------------------------------------
+// GET /api/codeevolution?repo=owner/repo&sha=<commit> (handleCodeEvolution in agentlens_server/core/endpoints.cpp):
+//   { "complete": bool,
+//     "files": [{ path, link, folder, last_config_change, code_commits,
+//                 source_files (null if unknown), first_code_change, last_code_change, complete,
+//                 cut_off (more commits than are fetched: only the newest were counted) }],
+//     "no_source": [path, ...] }
+// One entry per config file, shown grouped by folder. folder is the folder it applies to,
+// subfolders included ("" is the whole repository). code_commits counts the commits after the file last changed that
+// changed source files there: docs, lockfiles, config files and bot commits don't count.
+// no_source: config files whose folder has no source file under it, left out.
+// Fetched the first time the tab shows, each time the card opens (the server caches it).
+
+const codeEvolution = { box: null, repo: "", loaded: false, request: 0 };
+
+function codeEvolutionBox(repo) {
+    const box = document.createElement("div");
+    box.className = "code-evolution";
+    Object.assign(codeEvolution, { box, repo, loaded: false });
+    codeEvolution.request++;   // a reply for an earlier box is ignored
+    return box;
+}
+
+async function loadCodeEvolution() {
+    const { box, repo } = codeEvolution;
+    if (!box || !repo || codeEvolution.loaded) return;
+    codeEvolution.loaded = true;
+    const request = codeEvolution.request;
+    box.replaceChildren(waiting("Looking at the code changes in " + repo + "… The first time can take a while.", true));
+
+    let content;
+    try {
+        const data = await getJson("/api/codeevolution?" + repoQuery(repo));
+        content = codeEvolutionContent(Array.isArray(data.files) ? data.files : [],
+                                       Array.isArray(data.no_source) ? data.no_source : []);
+    } catch (err) {
+        codeEvolution.loaded = false;   // try again next time the tab shows
+        content = [element("p", err.message, "analytics-note error")];
+    }
+    if (request === codeEvolution.request) box.replaceChildren(...content);
+}
+
+// An explanation, then one block per folder that config files apply to: the folders whose
+// code moved most since their files were last edited come first, the ones with no code
+// change since in a list that opens.
+function codeEvolutionContent(files, noSource) {
+    const known = files.filter((f) => isObject(f) && typeof f.path === "string" && typeof f.folder === "string" &&
+                                      isCount(f.code_commits));
+    const leftOut = noSource.filter((path) => typeof path === "string");
+    if (known.length === 0) {
+        return [note(leftOut.length > 0
+            ? "No configuration file applies to a folder with source files, so there is no code to compare with."
+            : "No configuration file has commits to compare with.")];
+    }
+
+    // folder -> its files, each folder summed up by its most recently edited file.
+    const byFolder = new Map();
+    for (const file of known) {
+        if (!byFolder.has(file.folder)) byFolder.set(file.folder, []);
+        byFolder.get(file.folder).push(file);
+    }
+    const groups = [...byFolder].map(([folder, list]) => ({ folder, files: list, newest: newestEdit(list) }));
+    groups.sort((a, b) => b.newest.code_commits - a.newest.code_commits || a.folder.localeCompare(b.folder));
+
+    // No code change since the last edit (and every commit checked): nothing to look at, so
+    // in a list that opens. Incomplete ones stay in view: they may have changes not counted yet.
+    const moved = groups.filter((g) => g.newest.code_commits > 0 || g.newest.complete === false);
+    const still = groups.filter((g) => !moved.includes(g));
+
+    const content = [note("Code changes made in each folder after its configuration files were last edited. " +
+                          "Only source files count, bot commits are left out.")];
+    if (moved.length === 0) content.push(note("No source file changed since the configuration files were last edited."));
+    for (const group of moved) content.push(codeFolderBlock(group));
+    if (still.length > 0) {
+        const closed = document.createElement("details");
+        closed.className = "chart-data";
+        closed.appendChild(element("summary", plural(still.length, moved.length > 0 ? "other folder" : "folder") +
+                                              " with no code change since the last edit"));
+        for (const group of still) closed.appendChild(codeFolderBlock(group));
+        content.push(closed);
+    }
+    return content;
+}
+
+// The file edited last: the folder's configuration as it stands.
+function newestEdit(files) {
+    return files.reduce((newest, f) => f.last_config_change > newest.last_config_change ? f : newest);
+}
+
+// "4 code commits", "4+ code commits" when not every commit could be checked, or
+// "No code change".
+function codeCount(file) {
+    if (file.code_commits === 0 && file.complete !== false) return "No code change";
+    return file.complete === false ? file.code_commits + "+ code commits" : plural(file.code_commits, "code commit");
+}
+
+function codeFolderBlock(group) {
+    const { folder, files, newest } = group;
+    // Same frame as the mirrored files' blocks.
+    const block = document.createElement("div");
+    block.className = "mirror-group";
+
+    const head = document.createElement("div");
+    head.className = "mirror-head";
+    const title = document.createElement("span");
+    title.className = "code-scope";
+    title.append("Files that apply to ", folder ? element("span", folder + "/", "mirror-folder") : "the whole repository");
+    // A fact, not a verdict: no icon. The commit dates can't tell whether the files still
+    // match the code.
+    const badge = document.createElement("span");
+    badge.className = "status-badge";
+    badge.title = "Commits that changed source files in " + (folder ? folder + "/" : "the repository") +
+                  " after the most recent edit to one of these files.";
+    badge.append(codeCount(newest) + " since the last edit");
+    head.append(title, badge);
+    block.appendChild(head);
+
+    const details = document.createElement("ul");
+    details.className = "code-details";
+    details.appendChild(element("li", files.length === 1
+        ? "Last edited " + dateText(newest.last_config_change)
+        : "Last edit to one of them " + dateText(newest.last_config_change) + " (" + fromFolder(folder, newest.path) + ")"));
+    if (newest.code_commits > 0) {
+        // source_files is null when some commits were counted without fetching their files.
+        // Cut off: the oldest commit counted isn't the first one since the edit, only as far
+        // back as the fetch went.
+        const changed = isCount(newest.source_files) ? plural(newest.source_files, "source file") : "source files";
+        const since = newest.cut_off === true ? "From " + dateText(newest.first_code_change) + " on, " : "Since then, ";
+        const first = newest.cut_off === true ? "" : " · first " + dateText(newest.first_code_change);
+        details.appendChild(element("li", since + plural(newest.code_commits, "commit") + " changed " + changed +
+                                          first + " · latest " + dateText(newest.last_code_change)));
+    }
+    block.appendChild(details);
+
+    if (newest.cut_off === true) {
+        block.appendChild(note("Too many changes since the edit: " +
+                               "only the most recent were counted."));
+    } else if (newest.complete === false) {
+        block.appendChild(note("Not every commit could be checked yet, so there may be more code changes. " +
+                               "Reload to fetch more."));
+    }
+
+    block.appendChild(codeFileList(files));
+    return block;
+}
+
+// The folder's files, each with its own last edit and the code changes since: one line for a
+// single file, a list that opens for more.
+function codeFileList(files) {
+    const list = document.createElement("ul");
+    list.className = "reference-list";
+    for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+        const item = document.createElement("li");
+        item.className = "reference-row reference-head";
+        item.append(pathLink(file), element("span", "last edited " + dateText(file.last_config_change) + " · " +
+                                                    codeCount(file).toLowerCase() + " since", "mirror-detail"));
+        list.appendChild(item);
+    }
+    if (files.length === 1) return list;
+
+    const group = document.createElement("details");
+    group.className = "chart-data reference-all";
+    group.append(element("summary", plural(files.length, "file")), list);
+    return group;
+}
+
+// ---- References ------------------------------------------------------------------
+// GET /api/references?repo=owner/repo&sha=<commit> (handleReferences in agentlens_server/core/endpoints.cpp):
+//   { "complete": bool, "tree_complete": bool,
+//     "files": [{ path, link, last_change, complete,
+//                 counts: { found, moved, missing, no_match, unknown },
+//                 references: [{ text, kind, line, status, found, looked_for, moved_to,
+//                                broken: { path, sha, date, renamed_to } or null, history_checked }] }] }
+// kind: path, import ("@file"), link, glob (frontmatter: the files a rule applies to), pattern
+// (a glob in the text). status: found; moved (gone, but a file with that name is elsewhere);
+// missing; no_match (a glob matching nothing); unknown (outside the repository, ignored by
+// git, or never in it). broken: the commit that last changed the path, the one that deleted
+// or renamed it. Fetched the first time the tab shows, each time the card opens (the server
+// caches it).
+
+const references = { box: null, repo: "", loaded: false, request: 0 };
+
+const BROKEN_STATUSES = ["missing", "moved", "no_match"];
+
+const REFERENCE_KIND = { path: "Path", import: "Import", link: "Link", glob: "Rule glob", pattern: "Pattern" };
+
+function referencesBox(repo) {
+    const box = document.createElement("div");
+    box.className = "references";
+    Object.assign(references, { box, repo, loaded: false });
+    references.request++;   // a reply for an earlier box is ignored
+    return box;
+}
+
+async function loadReferences() {
+    const { box, repo } = references;
+    if (!box || !repo || references.loaded) return;
+    references.loaded = true;
+    const request = references.request;
+    box.replaceChildren(waiting("Reading the configuration files of " + repo + "… The first time can take a while.", true));
+
+    let content;
+    try {
+        content = referencesContent(await getJson("/api/references?" + repoQuery(repo)));
+    } catch (err) {
+        references.loaded = false;   // try again next time the tab shows
+        content = [element("p", err.message, "analytics-note error")];
+    }
+    if (request === references.request) box.replaceChildren(...content);
+}
+
+function referencesOf(file) {
+    return Array.isArray(file.references) ? file.references.filter((r) => isObject(r) && typeof r.text === "string") : [];
+}
+
+function brokenCount(file) {
+    return referencesOf(file).filter((r) => BROKEN_STATUSES.includes(r.status)).length;
+}
+
+// An explanation, then one block per file with broken references (most first), then the
+// other files in one list that opens.
+function referencesContent(data) {
+    const files = Array.isArray(data.files) ? data.files.filter((f) => isObject(f) && typeof f.path === "string") : [];
+    if (files.length === 0) return [note("No Markdown configuration file to read.")];
+
+    const content = [note("Paths, links, imports and globs written in the configuration files, checked against " +
+                          "the repository's files. Code blocks and example paths are skipped.")];
+    if (data.tree_complete === false) {
+        content.push(note("GitHub cut the list of files short, so only the references that were found are sure."));
+    } else if (data.complete === false) {
+        content.push(note("Not everything could be checked. Reload to try again."));
+    }
+
+    // Missing files first: the serious case. Then the most broken references.
+    const missing = (file) => referencesOf(file).filter((r) => r.status === "missing").length;
+    const broken = files.filter((f) => brokenCount(f) > 0)
+                        .sort((a, b) => missing(b) - missing(a) || brokenCount(b) - brokenCount(a) ||
+                                        a.path.localeCompare(b.path));
+    const others = files.filter((f) => brokenCount(f) === 0);
+    if (broken.length === 0) content.push(note("No broken reference: every path that could be checked is there."));
+    for (const file of broken) content.push(referenceFileBlock(file));
+    if (others.length > 0) content.push(otherReferenceFiles(others, broken.length > 0));
+    return content;
+}
+
+function referenceFileBlock(file) {
+    // Same frame as the mirrored files' blocks.
+    const block = document.createElement("div");
+    block.className = "mirror-group";
+
+    const head = document.createElement("div");
+    head.className = "mirror-head reference-head";
+    head.append(pathLink(file), referenceBadge(file));
+    block.appendChild(head);
+
+    const list = document.createElement("ul");
+    list.className = "reference-list";
+    for (const ref of referencesOf(file).filter((r) => BROKEN_STATUSES.includes(r.status))) {
+        list.appendChild(referenceItem(ref, file));
+    }
+    block.appendChild(list);
+    block.append(...referenceGroups(file));
+    return block;
+}
+
+// Icon and words, never color alone: "2 missing · 1 moved · 1 matching no file".
+// The icon is for the worst kind: missing files are the serious case.
+function referenceBadge(file) {
+    const refs = referencesOf(file);
+    const count = (status) => refs.filter((r) => r.status === status).length;
+    const missing = count("missing");
+    const moved = count("moved");
+    const noMatch = count("no_match");
+
+    const parts = [];
+    const hints = [];
+    if (missing > 0) {
+        parts.push(missing + " missing");
+        hints.push("Missing: the path is not in the repository anymore.");
+    }
+    if (moved > 0) {
+        parts.push(moved + " moved");
+        hints.push("Moved: the path is not there, but a file with the same name is elsewhere.");
+    }
+    if (noMatch > 0) {
+        parts.push(noMatch + " matching no file");
+        hints.push("Matching no file: a pattern that no file in the repository matches.");
+    }
+
+    const badge = document.createElement("span");
+    badge.className = "status-badge";
+    badge.title = hints.join("\n");
+    badge.append(statusIcon(missing > 0 ? "serious" : "warning"), parts.join(" · "));
+    return badge;
+}
+
+// "line 12  src/old/api.ts  Path · not in the repository", then when it broke.
+function referenceItem(ref, file) {
+    const item = document.createElement("li");
+    const head = document.createElement("div");
+    head.className = "reference-row";
+    head.append(element("span", "line " + ref.line, "reference-line"),
+                element("code", ref.text, "reference-text"),
+                element("span", (REFERENCE_KIND[ref.kind] || "Path") + " · " + referenceProblem(ref), "mirror-detail"));
+    item.appendChild(head);
+    if (ref.status === "missing" || ref.status === "moved") item.appendChild(breakageLine(ref, file));
+    return item;
+}
+
+function referenceProblem(ref) {
+    if (ref.status === "missing") return "not in the repository";
+    if (ref.status === "moved") {
+        const places = Array.isArray(ref.moved_to) ? ref.moved_to : [];
+        return "not there; the same name is at " + places.join(", ");
+    }
+    return ref.kind === "glob" ? "matches no file, so the rule never applies" : "matches no file";
+}
+
+// "Deleted in abc1234 on Mar 2, 2025 · the file was edited after that, on Dec 17, 2026".
+// Edited after is the telling part: someone worked on the file and left the path in.
+function breakageLine(ref, file) {
+    const line = document.createElement("div");
+    line.className = "reference-broken";
+    const broken = isObject(ref.broken) ? ref.broken : null;
+    if (!broken) {
+        // Only when GitHub stopped answering, or there were more paths than one request looks
+        // up: the server keeps what it found, and the next request carries on.
+        line.append("Its history couldn't be searched yet, so it may also never have been in this branch. " +
+                    "Reload to finish the check.");
+        return line;
+    }
+
+    const shown = broken.path !== ref.text ? " (" + broken.path + ")" : "";
+    line.append((broken.renamed_to ? "Renamed to " + broken.renamed_to : "Deleted") + shown + " in ",
+                referenceCommit(broken.sha), " on " + dateText(broken.date));
+    const brokeAt = new Date(broken.date);
+    const editedAt = new Date(file.last_change);
+    if (!isNaN(brokeAt) && !isNaN(editedAt)) {
+        line.append(" · ");
+        line.appendChild(editedAt > brokeAt
+            ? element("strong", "the file was edited after, on " + dateText(file.last_change))
+            : document.createTextNode("the file wasn't edited since"));
+    }
+    return line;
+}
+
+function referenceCommit(sha) {
+    const url = "https://github.com/" + references.repo + "/commit/" + encodeURIComponent(sha || "");
+    const link = safeLink(sha ? url : "", sha ? sha.slice(0, 7) : "a commit", "intro-date");
+    if (sha) link.title = "Commit " + sha;
+    return link;
+}
+
+// The references that aren't broken, in two closed groups: the ones found, then the ones
+// that can't be checked (kept apart: they say nothing about this repository).
+function referenceGroups(file) {
+    const refs = referencesOf(file);
+    if (refs.length === 0) return [note("No references to files.")];
+
+    const groups = [];
+    const found = refs.filter((r) => r.status === "found");
+    if (found.length > 0) {
+        groups.push(referenceGroup(found.length + " found", found,
+            (r) => r.found && r.found !== r.text ? "found at " + r.found : "found"));
+    }
+    const unknown = refs.filter((r) => r.status === "unknown");
+    if (unknown.length > 0) {
+        const group = referenceGroup(plural(unknown.length, "reference") + " that can't be checked", unknown,
+                                     () => "not found");
+        group.insertBefore(note("Not found in the repository, but that doesn't mean they're broken: they may " +
+                                "point outside it (another project, a package, a page of a website), to files " +
+                                "git ignores, or to files the build makes."), group.children[1]);
+        groups.push(group);
+    }
+    return groups;
+}
+
+// A closed list: "line 12  src/api.ts  Path · found".
+function referenceGroup(title, refs, describe) {
+    const details = document.createElement("details");
+    details.className = "chart-data reference-all";
+    details.appendChild(element("summary", title));
+    const list = document.createElement("ul");
+    list.className = "reference-list";
+    for (const ref of refs) {
+        const item = document.createElement("li");
+        item.className = "reference-row";
+        item.append(element("span", "line " + ref.line, "reference-line"),
+                    element("code", ref.text, "reference-text"),
+                    element("span", (REFERENCE_KIND[ref.kind] || "Path") + " · " + describe(ref), "mirror-detail"));
+        list.appendChild(item);
+    }
+    details.appendChild(list);
+    return details;
+}
+
+// The files with nothing broken, one line each, in a list that opens.
+function otherReferenceFiles(files, afterBroken) {
+    const details = document.createElement("details");
+    details.className = "chart-data";
+    const label = plural(files.length, (afterBroken ? "other " : "") + "file") + " with no broken reference";
+    details.appendChild(element("summary", label));
+    for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+        const block = document.createElement("div");
+        block.className = "mirror-group";
+        const head = document.createElement("div");
+        head.className = "mirror-head reference-head";
+        head.appendChild(pathLink(file));
+        block.append(head, ...referenceGroups(file));
+        details.appendChild(block);
+    }
+    return details;
+}
+
+// ---- Mirrored instructions (Context Files only) ------------------------------------------------------
+// Reads data.mirrors from /api/getcommits, as written by agentlens_server/analytics/drift.cpp:
+//   [{ folder, status, behind, complete, files: [{ path, role, behind, last_change, target }] }]
+// target: only for symlinks, where it points from the repo root ("" if unknown).
+// status: identical, updated_together, drifting, stale, linked. role: copy, symlink, pointer.
+// The hint is the badge's hover text: what the status does (and doesn't) promise.
+
+const MIRROR_STATUS = {
+    identical:        { label: "Identical",        icon: "identical",
+                        hint: "The copies have the same content, byte for byte." },
+    updated_together: { label: "Updated together", icon: "good",
+                        hint: "No copy missed a change to the others. Their content may still differ." },
+    drifting:         { label: "Drifting",         icon: "warning",
+                        hint: "A copy missed one or two changes to the others." },
+    stale:            { label: "Stale",            icon: "serious",
+                        hint: "A copy missed three or more changes to the others." },
+    linked:           { label: "Linked",           icon: "linked",
+                        hint: "Only one real copy: the others are symlinks or small pointers to it." },
+};
+
+// One block per folder with mirrored files: the folder, its status (icon and words,
+// never color alone), and each file with how far behind it is. Null when there are none.
+// The tab names it, so no title: an explanation, then one block per folder. A note
+// instead when no folder has two context files.
+function mirrorSection(groups) {
+    const section = document.createElement("section");
+    section.className = "mirrors";
+    section.setAttribute("aria-label", "Context file co-evolution");
+    if (!Array.isArray(groups) || groups.length === 0) {
+        section.appendChild(note("No folder has context files for more than one agent, so there is nothing to compare."));
+        return section;
+    }
+    section.appendChild(note("Context files in the same folder targeting different agents. " +
+                             "A file is behind when another is updated more recently."));
+    for (const group of groups) section.appendChild(mirrorGroup(group));
+    return section;
+}
+
+function mirrorGroup(group) {
+    const block = document.createElement("div");
+    block.className = "mirror-group";
+
+    const head = document.createElement("div");
+    head.className = "mirror-head";
+    head.append(element("span", group.folder ? group.folder + "/" : "Repository root", "mirror-folder"),
+                statusBadge(group.status, group.behind));
+    block.appendChild(head);
+
+    const list = document.createElement("ul");
+    list.className = "mirror-files";
+    for (const file of Array.isArray(group.files) ? group.files : []) {
+        const item = document.createElement("li");
+        // The path from the group's folder (".claude/CLAUDE.md"), linking to the whole file.
+        const shown = fromFolder(group.folder, file.path);
+        const known = maintenanceFiles.get(file.path);
+        item.append(known ? pathLink(Object.assign({}, known, { path: shown })) : element("span", shown, "path"),
+                    element("span", mirrorDetail(file, group), "mirror-detail"));
+        list.appendChild(item);
+    }
+    block.appendChild(list);
+
+    if (group.complete === false) {
+        block.appendChild(note("Some history was cut off, so a copy may be further behind than shown."));
+    }
+    return block;
+}
+
+// A repo path as seen from a group's folder: "packages/web/AGENTS.md" from "packages/web"
+// is "AGENTS.md". Paths outside the folder stay whole.
+function fromFolder(folder, path) {
+    return folder && path.startsWith(folder + "/") ? path.slice(folder.length + 1) : path;
+}
+
+// An identical group's copies have the same content, so none of them is behind.
+function mirrorDetail(file, group) {
+    if (file.role === "symlink") {
+        return file.target ? "symlink to " + fromFolder(group.folder, file.target)
+                           : "symlink: always the same as the file it points to";
+    }
+    if (file.role === "pointer") return "pointer: too small to hold instructions itself";
+    const changed = file.last_change ? "last changed " + FULL_DATE.format(new Date(file.last_change)) : "";
+    if (group.status === "identical") return ["same content", changed].filter(Boolean).join(" · ");
+    if (!isCount(file.behind) || file.behind === 0) return ["up to date", changed].filter(Boolean).join(" · ");
+    return [plural(file.behind, "change") + " behind", changed].filter(Boolean).join(" · ");
+}
+
+function statusBadge(status, behind) {
+    const known = MIRROR_STATUS[status] || { label: String(status), icon: "linked", hint: "" };
+    const badge = document.createElement("span");
+    badge.className = "status-badge";
+    if (known.hint) badge.title = known.hint;
+    const text = (status === "drifting" || status === "stale") && isCount(behind)
+        ? known.label + " · " + plural(behind, "change") + " behind"
+        : known.label;
+    badge.append(statusIcon(known.icon), text);
+    return badge;
+}
+
+// Small status icons: an equals sign or a check in a circle, a warning triangle, an
+// exclamation in a circle, a link.
+// The shape tells them apart too, so the color is never the only cue.
+function statusIcon(kind) {
+    const svg = svgElement("svg", { class: "status-icon " + kind, viewBox: "0 0 16 16", "aria-hidden": "true" });
+    if (kind === "identical") {
+        svg.append(svgElement("circle", { cx: 8, cy: 8, r: 7, class: "status-fill" }),
+                   svgElement("path", { d: "M4.8 6.4h6.4M4.8 9.6h6.4", class: "status-mark" }));
+    } else if (kind === "good") {
+        svg.append(svgElement("circle", { cx: 8, cy: 8, r: 7, class: "status-fill" }),
+                   svgElement("path", { d: "M4.8 8.2l2.1 2.1 4.3-4.6", class: "status-mark" }));
+    } else if (kind === "warning") {
+        svg.append(svgElement("path", { d: "M8 1.5l7 12.5H1z", class: "status-fill" }),
+                   svgElement("path", { d: "M8 6v3.6M8 11.6v.1", class: "status-mark" }));
+    } else if (kind === "serious") {
+        svg.append(svgElement("circle", { cx: 8, cy: 8, r: 7, class: "status-fill" }),
+                   svgElement("path", { d: "M8 4.4v4.4M8 11.3v.1", class: "status-mark" }));
+    } else {
+        svg.append(svgElement("path", { d: "M6.6 9.4l2.8-2.8M7.4 4.6l1.1-1.1a2.6 2.6 0 013.7 3.7l-1.1 1.1M8.6 11.4l-1.1 1.1a2.6 2.6 0 01-3.7-3.7l1.1-1.1",
+                                        class: "status-line" }));
+    }
+    return svg;
 }
 
 // "All files 13 · Context 9 · Skill 4": one button per type, in the same order as the
@@ -462,6 +1306,12 @@ const SHORT_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "nu
 const FULL_DATE = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 const SHORT_MONTH = new Intl.DateTimeFormat(undefined, { year: "2-digit", month: "short", timeZone: "UTC" });
 const FULL_MONTH = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "long", timeZone: "UTC" });
+
+// "Mar 2, 2025" from an ISO 8601 date, "an unknown date" if there is none.
+function dateText(iso) {
+    const date = new Date(iso);
+    return iso && !isNaN(date) ? FULL_DATE.format(date) : "an unknown date";
+}
 
 // Commits per day, week or month (whichever gives a readable number of points),
 // from the first commit up to today. Periods without commits are kept as 0, so the
@@ -925,15 +1775,27 @@ function svgElement(tag, attributes, text) {
 
 let analyticsOpen = false;   // once opened, stays open for the next analyses
 
+let analyticsTab = 0;         // 0: Overview, 1: Timeline, 2: Topics; kept for the next analyses
+
 function setAnalyticsOpen(open) {
     analyticsOpen = open;
     const card = document.getElementById("analytics-card");
     const toggle = document.getElementById("analytics-toggle");
     if (card) card.hidden = !open;
     if (toggle) toggle.setAttribute("aria-expanded", String(open));
+    if (open) loadAnalyticsTab(analyticsTab);
 }
 
-function buildAnalytics(analytics, files, groups) {
+// The tabs drawn from the server load the first time they show.
+function loadAnalyticsTab(i) {
+    if (i === 1) loadIntroductions();
+    if (i === 2) loadTopics();
+}
+
+// Three tabs: Overview (size, types, location, from the analysis), Timeline (when each
+// type was introduced, from the commit history) and Topics (what the context files talk
+// about, from their headings). The last two are fetched the first time they show.
+function buildAnalytics(analytics, files, groups, repo, branch) {
     const fileCount = files.length;
     const card = cardShell("analytics-card", "icon-analytics", "Analytics", () => {
         setAnalyticsOpen(false);
@@ -949,8 +1811,436 @@ function buildAnalytics(analytics, files, groups) {
         analyticsSection("By type", typeContent(analytics, fileCount, groups)),
         analyticsSection("Location", locationContent(analytics.location, files, caption)));
 
-    card.appendChild(grid);
+    const panels = [
+        { label: "Overview", panel: grid },
+        { label: "Timeline", panel: introductionsBox(repo, branch) },
+        { label: "Topics", panel: topicsBox(repo) },
+    ];
+    card.appendChild(tabs("analytics", panels, analyticsTab, (i) => {
+        analyticsTab = i;
+        loadAnalyticsTab(i);
+    }));
+    if (analyticsOpen) loadAnalyticsTab(analyticsTab);   // still open from the last analysis
     return card;
+}
+
+// A row of tabs over their panels; only the selected panel shows. The arrow keys move
+// between tabs. onSelect(i) runs when the user picks a tab, not for the first one shown.
+function tabs(id, items, selected, onSelect) {
+    const wrap = document.createElement("div");
+    const list = document.createElement("div");
+    list.className = "tabs";
+    list.setAttribute("role", "tablist");
+
+    const buttons = items.map((item, i) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "tab";
+        button.id = id + "-tab-" + i;
+        button.textContent = item.label;
+        button.setAttribute("role", "tab");
+        button.setAttribute("aria-controls", id + "-panel-" + i);
+        item.panel.id = id + "-panel-" + i;
+        item.panel.setAttribute("role", "tabpanel");
+        item.panel.setAttribute("aria-labelledby", button.id);
+        button.addEventListener("click", () => select(i, true));
+        button.addEventListener("keydown", (event) => {
+            const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+            if (step === 0) return;
+            event.preventDefault();
+            select((i + step + items.length) % items.length, true);
+            buttons[(i + step + items.length) % items.length].focus();
+        });
+        list.appendChild(button);
+        return button;
+    });
+
+    function select(chosen, byUser) {
+        buttons.forEach((button, i) => {
+            button.setAttribute("aria-selected", String(i === chosen));
+            button.tabIndex = i === chosen ? 0 : -1;
+            items[i].panel.hidden = i !== chosen;
+        });
+        if (byUser) onSelect(chosen);
+    }
+
+    wrap.append(list, ...items.map((item) => item.panel));
+    select(selected, false);
+    return wrap;
+}
+
+// ---- Topics of the context files ----------------------------------------------------
+// GET /api/topics?repo=owner/repo&sha=<commit> (handleTopics in agentlens_server/core/endpoints.cpp):
+//   { "complete": bool, "files_read": n, "without_headings": n,
+//     "counts": { "<topic>": files, ... },
+//     "files": [{ path, link, read, title, topics: [topic, ...],
+//                 headings: [{ text, level, line, topics: [topic, ...], inherited }] }],
+//     "unclassified": [{ heading, count }] }
+// Only the Markdown context files (CLAUDE.md, AGENTS.md, ...) are read. A heading's topics
+// come from its words (agentlens_server/analytics/topics.cpp); inherited: it had none of its
+// own and takes its section's.
+
+const topics = { box: null, repo: "", loaded: false, request: 0 };
+
+const TOPICS_STUDY_URL = "https://dl.acm.org/doi/10.1145/3840295";
+
+// The categories of the study, in its order, with its description (Table 3).
+const TOPICS = {
+    system_overview:                { label: "System overview",
+                                      hint: "A general overview of the system, or its key features." },
+    ai_integration:                 { label: "AI integration",
+                                      hint: "How the coding agent should behave, and how to use other AI tools." },
+    documentation:                  { label: "Documentation",
+                                      hint: "Other documents, links or references to read." },
+    architecture:                   { label: "Architecture",
+                                      hint: "The high-level structure, design principles or key components." },
+    implementation_details:         { label: "Implementation details",
+                                      hint: "How to write the code, coding style included." },
+    build_and_run:                  { label: "Build and run",
+                                      hint: "How to compile and run the application, often with its commands." },
+    testing:                        { label: "Testing",
+                                      hint: "How to run the automated tests." },
+    configuration_and_environments: { label: "Configuration and environments",
+                                      hint: "Configuring the system, setting up development or production." },
+    devops:                         { label: "DevOps",
+                                      hint: "Deployment, releases and operations, such as CI/CD pipelines." },
+    development_process:            { label: "Development process",
+                                      hint: "The development workflow, such as how to use Git." },
+    project_management:             { label: "Project management",
+                                      hint: "Planning, organizing and managing the project." },
+    maintenance:                    { label: "Maintenance",
+                                      hint: "Keeping the system maintainable: readability, finding and fixing bugs." },
+    debugging:                      { label: "Debugging",
+                                      hint: "Error handling, and finding and fixing issues." },
+    performance:                    { label: "Performance",
+                                      hint: "System performance and optimizations." },
+    security:                       { label: "Security",
+                                      hint: "Security considerations, vulnerabilities and best practices." },
+    ui_ux:                          { label: "UI/UX",
+                                      hint: "The user interface and user experience." },
+};
+
+// The study's groups of topics, in its order.
+const TOPIC_GROUPS = [
+    { label: "General",        topics: ["system_overview", "ai_integration", "documentation"] },
+    { label: "Implementation", topics: ["architecture", "implementation_details"] },
+    { label: "Build",          topics: ["build_and_run", "testing", "configuration_and_environments", "devops"] },
+    { label: "Management",     topics: ["development_process", "project_management"] },
+    { label: "Quality",        topics: ["maintenance", "debugging", "performance", "security", "ui_ux"] },
+];
+
+function topicsBox(repo) {
+    const box = document.createElement("div");
+    box.className = "topics";
+    Object.assign(topics, { box, repo, loaded: false });
+    topics.request++;   // a reply for an earlier box is ignored
+    return box;
+}
+
+async function loadTopics() {
+    const { box, repo } = topics;
+    if (!box || !repo || topics.loaded) return;
+    topics.loaded = true;
+    const request = topics.request;
+    box.replaceChildren(waiting("Reading the context files of " + repo + "…", true));
+
+    let content;
+    try {
+        content = topicsContent(await getJson("/api/topics?" + repoQuery(repo)));
+    } catch (err) {
+        topics.loaded = false;   // try again next time the tab shows
+        content = [element("p", err.message, "analytics-note error")];
+    }
+    if (request === topics.request) box.replaceChildren(...content);
+}
+
+// "Testing · Architecture", in the study's order; unknown names are skipped.
+function topicLabels(names) {
+    return (Array.isArray(names) ? names : []).filter((t) => TOPICS[t]).map((t) => TOPICS[t].label).join(" · ");
+}
+
+// An explanation, the share of files per topic, then each file's
+// topics and the headings no topic matched, in lists that open.
+function topicsContent(data) {
+    const files = Array.isArray(data.files) ? data.files.filter((f) => isObject(f) && typeof f.path === "string") : [];
+    if (files.length === 0) return [note("No context file written in Markdown (CLAUDE.md, AGENTS.md, ...) to read.")];
+
+    const intro = note("Topics mentioned in Context files, from markdown headings. Uses the 16 categories of ");
+    // A fixed address, not one from the server: safeLink only allows GitHub's.
+    const study = element("a", "Agent READMEs study");
+    study.href = TOPICS_STUDY_URL;
+    study.target = "_blank";
+    study.rel = "noopener noreferrer";
+    intro.append(study,
+                 ". A heading matches a topic with a regular expression, so a section may cover more than its title says.");
+    const content = [intro];
+
+    const read = isCount(data.files_read) ? data.files_read : files.filter((f) => f.read).length;
+    if (data.complete === false) content.push(note("Some files couldn't be read. Reload to try again."));
+    if (read > 0) content.push(topicsTable(isObject(data.counts) ? data.counts : {}, files, read));
+    if (isCount(data.without_headings) && data.without_headings > 0) {
+        content.push(note(plural(data.without_headings, "file") + " without headings count in no topic."));
+    }
+
+    content.push(topicFiles(files));
+    const unclassified = Array.isArray(data.unclassified)
+        ? data.unclassified.filter((u) => isObject(u) && typeof u.heading === "string" && isCount(u.count)) : [];
+    if (unclassified.length > 0) content.push(unclassifiedHeadings(unclassified));
+    return content;
+}
+
+// The groups of the study, each with how many files have at least one of its topics, and its
+// topics underneath, the most common first. General, Implementation and Build on the left,
+// Management and Quality on the right; one under the other when there is no room.
+function topicsTable(counts, files, read) {
+    const count = (name) => (isCount(counts[name]) ? counts[name] : 0);
+
+    const wrap = document.createElement("div");
+    wrap.appendChild(element("p", "Share of the " + plural(read, "context file") + " read. A group counts " +
+                                  "each file once.", "topics-caption"));
+    const grid = document.createElement("div");
+    grid.className = "topics-grid";
+    for (const column of [TOPIC_GROUPS.slice(0, 3), TOPIC_GROUPS.slice(3)]) {
+        const table = statsTable(["Topic", "Files"]);
+        table.tBodies[0].remove();   // one body per group instead
+        for (const group of column) {
+            const body = table.createTBody();
+            body.className = "topic-group";
+
+            const inGroup = files.filter((f) => Array.isArray(f.topics) && f.topics.some((t) => group.topics.includes(t)));
+            const head = document.createDocumentFragment();
+            const name = element("span", group.label);
+            name.title = "Files with at least one of: " + group.topics.map((t) => TOPICS[t].label).join(", ");
+            head.append(name, meter(inGroup.length / read));
+            const headRow = statRow(head, countCell(inGroup.length, read));
+            headRow.className = "topic-group-head";
+            body.appendChild(headRow);
+
+            const sorted = [...group.topics].sort((a, b) => count(b) - count(a) ||
+                                                            group.topics.indexOf(a) - group.topics.indexOf(b));
+            for (const topic of sorted) {
+                const label = element("span", TOPICS[topic].label);
+                label.title = TOPICS[topic].hint;
+                const row = statRow(label, countCell(count(topic), read));
+                row.className = "topic-row";
+                body.appendChild(row);
+            }
+        }
+        grid.appendChild(table);
+    }
+    wrap.appendChild(grid);
+    return wrap;
+}
+
+// Each file with its topics; its headings, and which topics they gave, in a list that opens.
+function topicFiles(files) {
+    const group = document.createElement("details");
+    group.className = "chart-data";
+    group.appendChild(element("summary", "Topics of each file"));
+    for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+        const block = document.createElement("div");
+        block.className = "mirror-group";
+        const head = document.createElement("div");
+        head.className = "mirror-head reference-head";
+        const found = file.read === false ? "couldn't be read"
+                    : topicLabels(file.topics) || (Array.isArray(file.headings) && file.headings.length > 0
+                                                   ? "no topic found" : "no headings");
+        head.append(pathLink(file), element("span", found, "mirror-detail"));
+        block.appendChild(head);
+
+        const headings = Array.isArray(file.headings) ? file.headings.filter((h) => isObject(h) && typeof h.text === "string") : [];
+        if (headings.length > 0) block.appendChild(headingList(headings));
+        group.appendChild(block);
+    }
+    return group;
+}
+
+// "line 12  ## Testing  Testing", closed.
+function headingList(headings) {
+    const details = document.createElement("details");
+    details.className = "chart-data reference-all";
+    details.appendChild(element("summary", plural(headings.length, "heading")));
+    const list = document.createElement("ul");
+    list.className = "reference-list";
+    for (const heading of headings) {
+        const item = document.createElement("li");
+        item.className = "reference-row";
+        const labels = topicLabels(heading.topics);
+        const found = !labels ? "no topic" : heading.inherited === true ? labels + " (from its section)" : labels;
+        item.append(element("span", "line " + heading.line, "reference-line"),
+                    element("code", "#".repeat(isCount(heading.level) ? heading.level : 1) + " " + heading.text,
+                            "reference-text"),
+                    element("span", found, "mirror-detail"));
+        list.appendChild(item);
+    }
+    details.appendChild(list);
+    return details;
+}
+
+// The headings no topic matched, the most frequent first (as cleaned by the server).
+function unclassifiedHeadings(unclassified) {
+    const group = document.createElement("details");
+    group.className = "chart-data";
+    group.appendChild(element("summary", plural(unclassified.length, "heading") + " with no topic"));
+    group.appendChild(note("Counted in no topic. Most are names specific to the project; some show words " +
+                           "the topic lists miss."));
+    const list = document.createElement("ul");
+    list.className = "reference-list";
+    for (const { heading, count } of unclassified) {
+        const item = document.createElement("li");
+        item.className = "reference-row";
+        item.append(element("code", heading, "reference-text"));
+        if (count > 1) item.append(element("span", "in " + plural(count, "place"), "mirror-detail"));
+        list.appendChild(item);
+    }
+    group.appendChild(list);
+    return group;
+}
+
+// ---- When each type was introduced -------------------------------------------------
+// Reads data.introductions from /api/getcommits, as written by
+// agentlens_server/analytics/introductions.cpp, oldest first:
+//   [{ type, path, sha, date, complete }]
+// complete is false when some history of that type's files is missing: it may be older.
+// The commits are fetched the first time the Timeline tab shows, once per analysis.
+
+const introductions = { box: null, repo: "", branch: "", loaded: false, request: 0 };
+
+function introductionsBox(repo, branch) {
+    const box = document.createElement("div");
+    box.className = "introductions";
+    Object.assign(introductions, { box, repo, branch, loaded: false });
+    introductions.request++;   // a reply for the previous analysis is ignored
+    return box;
+}
+
+async function loadIntroductions() {
+    const { box, repo } = introductions;
+    if (!box || !repo || introductions.loaded) return;
+    introductions.loaded = true;
+    const request = introductions.request;
+    box.replaceChildren(waiting("Loading commits for " + repo + "…", true));
+
+    let content;
+    try {
+        const data = await getCommits(repo);
+        content = introductionsContent(Array.isArray(data.introductions) ? data.introductions : []);
+    } catch (err) {
+        introductions.loaded = false;   // try again next time the tab shows
+        content = [element("p", err.message, "analytics-note error")];
+    }
+    if (request === introductions.request) box.replaceChildren(...content);
+}
+
+// The timeline: one row per type, oldest first, with a bar from the day it was introduced
+// to today. Each date links to its commit.
+function introductionsContent(list) {
+    const known = list.filter((i) => isObject(i) && typeof i.type === "string" && !isNaN(new Date(i.date)));
+    if (known.length === 0) return [note("No commits found for the configuration files.")];
+
+    const content = [timelineChart(known)];
+    if (known.some((i) => i.complete === false)) {
+        content.push(note("Some history was cut off: a dashed line means the type may be older than shown."));
+    }
+    content.push(note("The oldest commit of each type's files on " + (introductions.branch || "the default branch") +
+                      ". Only files that are there today count; renamed or deleted files are not followed."));
+    return content;
+}
+
+// Rows of [type] [date] [bar to today], over a time axis from the first introduction to
+// today. The bars are HTML, placed in percent of the axis, so they follow the card's width.
+function timelineChart(list) {
+    const start = new Date(list[0].date).getTime();
+    const end = Math.max(Date.now(), start + 86400000);   // at least a day wide
+    const at = (time) => ((time - start) / (end - start)) * 100 + "%";
+    const ticks = timeTicks(start, end);
+
+    const chart = document.createElement("ol");
+    chart.className = "timeline";
+    chart.setAttribute("aria-label", "When each configuration type was introduced");
+    for (const intro of list) {
+        const date = new Date(intro.date);
+        const row = document.createElement("li");
+        row.className = "timeline-row";
+        row.title = intro.type + ": first commit " + FULL_DATE.format(date) + ", " + intro.path;
+
+        const label = element("span", "", "timeline-type");
+        label.append(typeSwatch(intro.type), intro.type);
+
+        const track = element("span", "", "timeline-track");
+        track.setAttribute("aria-hidden", "true");   // the date beside it says the same
+        for (const tick of ticks) {
+            const line = element("span", "", "timeline-grid");
+            line.style.left = at(tick.time);
+            track.appendChild(line);
+        }
+        if (intro.complete === false) {
+            // Cut-off history: it may have started anywhere before the bar.
+            const maybe = element("span", "", "timeline-maybe");
+            maybe.style.right = "calc(100% - " + at(date.getTime()) + ")";
+            maybe.style.borderColor = typeColor(intro.type);
+            track.appendChild(maybe);
+        }
+        const bar = element("span", "", "timeline-bar");
+        bar.style.left = at(date.getTime());
+        bar.style.background = typeColor(intro.type);
+        track.appendChild(bar);
+
+        row.append(label, commitLink(intro, introDate(intro)), track);
+        chart.appendChild(row);
+    }
+
+    // The axis: tick labels under the tracks, and "Today" at the right end.
+    const axis = document.createElement("li");
+    axis.className = "timeline-row timeline-axis";
+    axis.setAttribute("aria-hidden", "true");
+    const labels = element("span", "", "timeline-track");
+    for (const tick of ticks) {
+        const text = element("span", tick.label, "timeline-tick");
+        text.style.left = at(tick.time);
+        labels.appendChild(text);
+    }
+    labels.appendChild(element("span", "Today", "timeline-tick timeline-today"));
+    axis.append(element("span", ""), element("span", ""), labels);
+    chart.appendChild(axis);
+    return chart;
+}
+
+// Up to about 6 ticks between start and end: on each January 1st when the range is long,
+// otherwise on the 1st of every 1, 2, 3 or 6 months. Ticks too close to "Today" are dropped.
+function timeTicks(start, end) {
+    const months = (end - start) / (30.44 * 86400000);
+    const step = months > 30 ? 12 : [1, 2, 3, 6].find((m) => months / m <= 6) || 12;
+    const first = new Date(start);
+    let year = first.getUTCFullYear();
+    let month = first.getUTCMonth() + 1;   // the next 1st of a month
+    if (step === 12) { year += 1; month = 0; }
+    else month = Math.ceil(month / step) * step;
+
+    const ticks = [];
+    for (let time = Date.UTC(year, month, 1); time < end; time = Date.UTC(year, month += step, 1)) {
+        if ((end - time) / (end - start) < 0.08) break;   // leave room for "Today"
+        const date = new Date(time);
+        const label = step === 12 || date.getUTCMonth() === 0
+            ? String(date.getUTCFullYear())
+            : MONTH.format(date);
+        ticks.push({ time, label });
+    }
+    return ticks;
+}
+
+const MONTH = new Intl.DateTimeFormat(undefined, { month: "short", timeZone: "UTC" });
+
+// "Mar 2, 2025", or "by May 11, 2026" when its history was cut off: it may be older.
+function introDate(intro) {
+    return (intro.complete === false ? "by " : "") + FULL_DATE.format(new Date(intro.date));
+}
+
+function commitLink(intro, text) {
+    const url = "https://github.com/" + introductions.repo + "/commit/" + encodeURIComponent(intro.sha || "");
+    const link = safeLink(intro.sha ? url : "", text, "intro-date");
+    if (intro.sha) link.title = "Commit " + intro.sha.slice(0, 7);
+    return link;
 }
 
 // Per-type stats for one tile; undefined parts show a note instead of a table.
@@ -1090,7 +2380,8 @@ const MAX_BINS = 8;
 // 2–4 KB, ...) because config files span orders of magnitude: with equal widths
 // nearly every file would land in the first range.
 function sizeChart(files) {
-    const sizes = files.map((f) => f.size).filter(isCount);
+    // Symlinks are left out, as in the server's size statistics: their size is a path's length.
+    const sizes = files.filter((f) => f.symlink !== true).map((f) => f.size).filter(isCount);
     if (sizes.length < 2) return null;
 
     const exponents = sizes.map(log2Floor);           // file in [2^e, 2^(e+1)) bytes

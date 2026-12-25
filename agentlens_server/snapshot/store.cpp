@@ -7,9 +7,11 @@
 #include "../../agentlens_core/agent_configs/config_files.h"
 
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>    // mkstemp
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <unistd.h>   // close
 
 namespace
@@ -109,7 +111,7 @@ std::error_code JsonSnapshotStore::jsonToFile(const std::filesystem::path& filep
         return std::make_error_code(std::errc::io_error);
     }
 
-    // Replaces any existing file in one step: avoids write sync issues
+    // Replaces any existing file in one step
     std::error_code ec_remove;
     fs::rename(tempPath, filepath, ec);
     if (ec)
@@ -129,6 +131,7 @@ std::error_code JsonSnapshotStore::saveConfigs(const RepoSnapshot& snap)
     j["fetch_date"] = toIsoUtc(snap.getFetchDate());
     j["committer_date"] = toIsoUtc(snap.getCommitterDate());
     j["fetch_complete"] = snap.getFetchComplete();
+    j["classification_version"] = CLASSIFICATION_VERSION;
     j["configs"] = nlohmann::json(snap.getConfigFiles().getConfigs());
     const std::string contents = j.dump();
     
@@ -151,6 +154,108 @@ std::error_code JsonSnapshotStore::saveCommits(const RepoSnapshot& snap)
     const std::string contents = j.dump();
     
     return jsonToFile(dir / COMMITS_FILENAME, contents);
+}
+
+std::error_code JsonSnapshotStore::saveJson(const std::string& name, const std::string& sha,
+                                            const std::filesystem::path& filename, const nlohmann::json& j)
+{
+    std::error_code ec;
+    const fs::path dir = m_root / name / sha;
+    fs::create_directories(dir, ec);
+    if (ec)
+        return ec;
+    return jsonToFile(dir / filename, j.dump());
+}
+
+std::optional<nlohmann::json> JsonSnapshotStore::loadJson(const std::string& name, const std::string& sha,
+                                                          const std::filesystem::path& filename)
+{
+    return readJsonObject(m_root / name / sha / filename);
+}
+
+std::error_code JsonSnapshotStore::saveBlob(const std::string& name, const std::string& blobSha,
+                                            const std::string& text)
+{
+    std::error_code ec;
+    const fs::path dir = m_root / name / "blobs";
+    fs::create_directories(dir, ec);
+    if (ec)
+        return ec;
+    return jsonToFile(dir / blobSha, text);   // writes any text, not only JSON
+}
+
+std::optional<std::string> JsonSnapshotStore::loadBlob(const std::string& name, const std::string& blobSha)
+{
+    std::ifstream in(m_root / name / "blobs" / blobSha, std::ios::binary);
+    if (!in)
+        return std::nullopt;
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+std::optional<RepoSnapshot> JsonSnapshotStore::loadLatestWithCommits(const std::string& name,
+                                                                     const std::string& exceptSha)
+{
+    // Each snapshot is a folder named by its sha. Only configs.json is read to compare
+    // dates; the commits of the newest one are loaded at the end.
+    std::string latestSha;
+    std::chrono::system_clock::time_point latestDate;
+    std::error_code ec;
+    for (const fs::directory_entry& entry : fs::directory_iterator(m_root / name, ec))
+    {
+        const std::string sha = entry.path().filename().string();
+        if (sha == exceptSha || !fs::exists(entry.path() / COMMITS_FILENAME, ec))
+            continue;   // also skips "blobs" and "commit-files"
+        const auto snap = readConfigs(entry.path() / CONFIGS_FILENAME, name, sha);
+        if (snap && (latestSha.empty() || snap->getCommitterDate() > latestDate))
+        {
+            latestSha = sha;
+            latestDate = snap->getCommitterDate();
+        }
+    }
+    if (latestSha.empty())
+        return std::nullopt;
+    return load(name, latestSha);
+}
+
+std::error_code JsonSnapshotStore::saveCommitFiles(const std::string& name, const std::string& sha,
+                                                   const nlohmann::json& j)
+{
+    std::error_code ec;
+    const fs::path dir = m_root / name / "commit-files";
+    fs::create_directories(dir, ec);
+    if (ec)
+        return ec;
+    return jsonToFile(dir / (sha + ".json"), j.dump());
+}
+
+std::optional<nlohmann::json> JsonSnapshotStore::loadCommitFiles(const std::string& name, const std::string& sha)
+{
+    return readJsonObject(m_root / name / "commit-files" / (sha + ".json"));
+}
+
+std::error_code JsonSnapshotStore::saveRepoJson(const std::string& name, const fs::path& filename,
+                                                const nlohmann::json& j)
+{
+    std::error_code ec;
+    fs::create_directories(m_root / name, ec);
+    if (ec)
+        return ec;
+    return jsonToFile(m_root / name / filename, j.dump());
+}
+
+std::optional<nlohmann::json> JsonSnapshotStore::loadRepoJson(const std::string& name, const fs::path& filename)
+{
+    return readJsonObject(m_root / name / filename);
+}
+
+bool JsonSnapshotStore::isClassifiedByCurrentRules(const std::string& name, const std::string& sha)
+{
+    const auto j = readJsonObject(m_root / name / sha / CONFIGS_FILENAME);
+    if (!j)
+        return false;
+    return j->value("classification_version", 1) == CLASSIFICATION_VERSION;
 }
 
 std::optional<RepoSnapshot> JsonSnapshotStore::load(const std::string& name, const std::string& sha)
@@ -181,7 +286,7 @@ void to_json(nlohmann::json& j, const RepoSnapshot& snap)
     j["fetch_date"] = toIsoUtc(snap.getFetchDate());
     j["committer_date"] = toIsoUtc(snap.getCommitterDate());
     j["fetch_complete"] = snap.getFetchComplete();
-    // This 'magically' works
+    // nullopt is written as null
     j["commits"] = snap.getCommits();
     j["config_files"] = snap.getConfigFiles().getConfigs();
 }

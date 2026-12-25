@@ -3,6 +3,28 @@
 
 using namespace std;
 
+std::string_view toString(FetchStatus status)
+{
+    switch (status)
+    {
+        case FetchStatus::Complete:    return "complete";
+        case FetchStatus::Truncated:   return "truncated";
+        case FetchStatus::Interrupted: return "interrupted";
+    }
+    return "unknown";
+}
+
+std::optional<FetchStatus> fetchStatusFromString(std::string_view text)
+{
+    if (text == "complete")
+        return FetchStatus::Complete;
+    if (text == "truncated")
+        return FetchStatus::Truncated;
+    if (text == "interrupted")
+        return FetchStatus::Interrupted;
+    return std::nullopt;
+}
+
 // --- Reading GitHub's API reply ---------------------------------------------
 
 std::optional<GitHubCommit> GitHubCommit::fromGitHubApi(const nlohmann::json& j)
@@ -19,11 +41,44 @@ std::optional<GitHubCommit> GitHubCommit::fromGitHubApi(const nlohmann::json& j)
     return commit;
 }
 
-std::vector<GitHubCommit> parseGitHubCommits(const nlohmann::json& body)
+static bool endsWith(const std::string& text, const std::string& end)
+{
+    return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
+}
+
+// Checks "author": {"type": "Bot"}, a login ending in "[bot]", and a git author
+// name ("commit": {"author": {"name": ...}}) ending in "[bot]".
+bool isBotCommit(const nlohmann::json& entry)
+{
+    if (!entry.is_object())
+        return false;
+
+    if (entry.contains("author") && entry["author"].is_object())
+    {
+        const nlohmann::json& author = entry["author"];
+        if (author.contains("type") && author["type"] == "Bot")
+            return true;
+        if (author.contains("login") && author["login"].is_string() &&
+            endsWith(author["login"].get<std::string>(), "[bot]"))
+            return true;
+    }
+
+    if (entry.contains("commit") && entry["commit"].is_object() &&
+        entry["commit"].contains("author") && entry["commit"]["author"].is_object() &&
+        entry["commit"]["author"].contains("name") && entry["commit"]["author"]["name"].is_string())
+    {
+        return endsWith(entry["commit"]["author"]["name"].get<std::string>(), "[bot]");
+    }
+    return false;
+}
+
+std::vector<GitHubCommit> parseGitHubCommits(const nlohmann::json& body, bool skipBots)
 {
     std::vector<GitHubCommit> commits;
     for (const auto& entry : body)
     {
+        if (skipBots && isBotCommit(entry))
+            continue;
         std::optional<GitHubCommit> commit = GitHubCommit::fromGitHubApi(entry);
         if (commit)
             commits.push_back(*commit);
@@ -35,16 +90,22 @@ bool CommitCollection::isComplete() const
 {
     for (const auto& entry : m_files)
     {
-        if (!entry.second.complete)
+        if (!entry.second.isComplete())
             return false;
     }
     return true;
 }
 
+bool CommitCollection::needsFetching(const std::string& path) const
+{
+    auto found = m_files.find(path);
+    if (found == m_files.end())
+        return true;
+    return found->second.status == FetchStatus::Interrupted;
+}
+
 void CommitCollection::setFileCommits(const std::string& path, FileCommits fileCommits)
 {
-    // this moves the content of FileCommmits, if std::move was used
-    // otherwise it's a copy.
     m_files.insert_or_assign(path, std::move(fileCommits));
 }
 
@@ -57,14 +118,16 @@ void to_json(nlohmann::json& j, const GitHubCommit& commit)
     j["date"] = commit.date;
 }
 
-// {"complete": true, "commits": [...]}
+// {"status": "complete", "complete": true, "commits": [...]}
+// "complete" is true only when status is "complete".
 void to_json(nlohmann::json& j, const FileCommits& fileCommits)
 {
-    j["complete"] = fileCommits.complete;
+    j["status"] = std::string(toString(fileCommits.status));
+    j["complete"] = fileCommits.isComplete();
     j["commits"] = fileCommits.commits;
 }
 
-// {"<path>": {"complete": ..., "commits": [...]}, ...}
+// {"<path>": {"status": ..., "complete": ..., "commits": [...]}, ...}
 void to_json(nlohmann::json& j, const CommitCollection& collection)
 {
     j = nlohmann::json::object();   // an empty collection is {}, not null
@@ -90,13 +153,26 @@ std::optional<GitHubCommit> GitHubCommit::from_json(const nlohmann::json& j)
 
 std::optional<FileCommits> FileCommits::from_json(const nlohmann::json& j)
 {
-    if (!j.is_object() ||
-        !j.contains("complete") || !j["complete"].is_boolean() ||
-        !j.contains("commits") || !j["commits"].is_array())
+    if (!j.is_object() || !j.contains("commits") || !j["commits"].is_array())
         return std::nullopt;
 
     FileCommits fileCommits;
-    fileCommits.complete = j["complete"].get<bool>();
+    if (j.contains("status"))
+    {
+        if (!j["status"].is_string())
+            return std::nullopt;
+        std::optional<FetchStatus> status = fetchStatusFromString(j["status"].get<std::string>());
+        if (!status)
+            return std::nullopt;
+        fileCommits.status = *status;
+    }
+    else
+    {
+        // No "status": read "complete", and treat an incomplete one as Interrupted.
+        if (!j.contains("complete") || !j["complete"].is_boolean())
+            return std::nullopt;
+        fileCommits.status = j["complete"].get<bool>() ? FetchStatus::Complete : FetchStatus::Interrupted;
+    }
     for (const auto& entry : j["commits"])
     {
         std::optional<GitHubCommit> commit = GitHubCommit::from_json(entry);

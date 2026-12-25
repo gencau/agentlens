@@ -1,0 +1,104 @@
+# Limitations
+
+What AgentLens can and cannot tell you, and where its numbers may be incomplete. Each analysis marks a result it could not finish with `"complete": false`, and the page shows a note; this file explains the limits behind those notes, and the ones that no flag reports.
+
+The values in the last section are the current constants in the code. Change them here when they change there.
+
+## What is analyzed
+
+- **GitHub only.** Repositories are read through GitHub's REST and GraphQL APIs. GitLab, Bitbucket and GitHub Enterprise servers are not supported. The core library can also scan a local folder, but the server and its analyses work only on GitHub.
+- **One commit: the head of the default branch** at the time of the analysis. Other branches, pull requests and tags are not analyzed. Every tab describes that same commit, even if the branch moves on while the page is open.
+- **Five agents:** Claude Code, Codex, Gemini CLI, GitHub Copilot and Cursor, plus the formats they share (`AGENTS.md`, `.agents/skills`, `.mcp.json`, Agent Plugins). Configuration for other agents is not recognised. The rules follow each agent's documentation as of December 2026; files that appear after that date, or under new names, are missed until the rules are updated.
+- **A token is needed in practice.** With a `GITHUB_TOKEN`, GitHub allows 5,000 REST requests an hour; without one, 60, and its GraphQL API, which code evolution and references use to search histories, refuses to answer at all. A large repository can use hundreds of requests on its first analysis. When GitHub refuses, AgentLens shows what it has, marks it incomplete, and continues on a later request.
+
+## Finding configuration files
+
+- **Paths only.** Files are classified from their path and name, never their content. As a result:
+  - hooks and MCP servers configured inside a settings file count as `Settings`, not as hooks or MCP servers;
+  - `AGENTS.md` is not listed as read by Claude, because Claude Code reads it only when there is no `CLAUDE.md`, which a path rule can't express;
+  - a bare `plugin.json` counts as a plugin only when its folder also holds plugin files, since other tools use the same file name.
+- **Very large trees.** GitHub cuts a file listing at about 100,000 entries or 7 MB. AgentLens then lists the tree folder by folder, with at most 100 extra requests. A repository that needs more, or where a part fails, is analyzed from the cut listing, and some files may be missing. That listing is kept for the commit, so a part that failed is not retried until the branch moves.
+- **Symlink targets.** For at most 50 symlinked configuration files per analysis, AgentLens looks up where the link points. Beyond that, a link is still shown as a link, but its target is unknown.
+
+## Commit histories
+
+- **At most 500 commits per file** (5 pages of 100). Older commits of a busy file are not fetched; the file is marked as cut off. Fetching again for the same commit gives the same cut.
+- **No rename tracking.** A file's history starts at its current path. Commits made under an earlier name are not included, and deleted files are not seen at all.
+- **Committer dates.** Dates are when a commit was committed, not authored. A rebased commit carries the date of the rebase.
+- **Bots.** Commits by bots (Dependabot, Renovate, GitHub Actions and others) are left out when counting code changes. They are kept in configuration files' own histories.
+
+## Code evolution
+
+How much code changed in the folder a configuration file applies to, after that file last changed.
+
+- **Scope is a folder.** A file applies to its folder and everything below it, cut at the first hidden folder: `packages/web/.claude/rules/x.md` applies to `packages/web`. Instructions that talk about other parts of the repository are not matched to those parts.
+- **What counts as code** is decided from the path: everything that is not a configuration file, a doc (by extension, name or a `docs/` folder) or a lockfile. Generated files, test fixtures, images and data files therefore count as code.
+- **Folders with only docs and configuration** are left out. Deciding this needs the full file tree; if it was cut, every file is kept.
+- **Counts are commits, not size.** A one-line fix and a rewrite each count as one commit.
+- **Same-second commits.** A commit made in the same second as the configuration change is treated as part of it and not counted.
+- **Per request:** at most 200 commits have their file lists fetched. When more are needed, the result is incomplete and a reload continues where it stopped. Commits whose file lists are not needed (most of them) are counted without fetching. Then the number of distinct source files is unknown and shown as such.
+- **Busy folders.** A folder's commits are also capped at 500. If they don't reach back to the configuration file's last change, only the newest are counted.
+- **Large commits.** GitHub lists at most 300 files for one commit, so source files beyond that are not seen.
+
+## Broken references
+
+Paths, `@` imports, links and globs a configuration file mentions, checked against the repository.
+
+- **Found by heuristics, not parsed.** References are recognised from how a word looks. Some are missed and some non-files are picked up:
+  - a word in prose counts only with a folder and an extension (`src/main.ts`); a bare name like `package.json` counts only in backticks or a link, and only with a common file extension;
+  - in plain prose, dotfile names longer than 12 letters (`.gitattributes`) are not recognised;
+  - paths inside fenced code blocks are skipped, since they are usually examples;
+  - placeholders (`path/to/...`, `<name>`, `foo`) and technology names (`Node.js`) are ignored.
+- **Unknown rather than missing.** A reference is reported as Unknown, not broken, when it can't be decided: build output and ignored folders (`node_modules`, `dist`, `.env`), a bare name found nowhere (often a file the build creates), a path that was never in the repository's history, or any reference when the file tree was cut.
+- **Which files are read:** Markdown configuration files (`.md`, `.mdc`, `.cursorrules`) up to 256 KiB. Symlinks are read through the file they point to.
+- **Per request:** at most 400 paths are looked up in the history and 100 commits fetched to tell a rename from a deletion. The rest continues on a reload.
+- **"Moved"** is only suggested when the file name is used one to three times in the repository; for common names (`index.ts`, `README.md`) it can't tell where a file went.
+
+## Topics
+
+What context files talk about, in the 16 categories of Chatlatanagulchai et al.
+
+- **Headings only.** Topics come from a file's headings (H1 to H3), not the text under them. A section may cover more than its title says.
+- **English word lists.** Headings are matched against English word lists. Non-English headings, and accented letters, are not matched.
+- **Agreement with hand labels:** micro F1 0.79 against the paper's labels, the same as the paper's GPT-5 baseline. Per-category scores and known weak spots are in [methods/topics-classifier-evaluation.md](methods/topics-classifier-evaluation.md).
+- Only context files are read (`CLAUDE.md`, `AGENTS.md`, `copilot-instructions.md`, ...), not rules, skills or commands.
+
+## Same instructions for several agents (drift)
+
+Context files in one folder that give different agents the same instructions, and whether they stay in step.
+
+- **Same folder only.** Files in different folders are never compared.
+- **History, not content.** "Behind" counts commits that changed another copy after this one last changed. It does not compare the texts: two copies can differ while counted as updated together, or be equivalent while counted as behind. Only identical files (same git blob) are known to match.
+- **Pointers.** A file of at most 150 bytes is treated as a pointer to another file ("See AGENTS.md"), not a copy, and never drifts.
+- The 500-commit cap per file applies; a cut-off history may undercount.
+
+## When each type appeared
+
+- The first commit of a configuration type is the oldest commit of its current files at their current paths. Because renames are not followed, deleted files are not seen and histories are capped, a type may be older than reported.
+
+## Caching and the server
+
+- **Results are cached per commit, forever.** A commit never changes, so a finished result is reused. Partial results are not saved, so a reload continues. A result computed by older rules is recomputed once its version number is raised.
+- **Cache in `/tmp/agentlens`.** It is cleared on reboot, has no size limit and is never pruned. The file tree of a large repository takes about 10 MB per analyzed commit.
+- **One user, local only.** The server listens on `localhost:8080` and is not built for concurrent users: two requests for the same commit at the same time may both fetch from GitHub.
+- **Owner listing:** the 300 most recently pushed repositories of an owner are listed.
+
+## Values
+
+| Limit | Value | Where |
+|---|---|---|
+| Extra requests to list a cut tree | 100 | `MAX_TREE_REQUESTS`, `github/request.cpp` |
+| Symlink targets per analysis | 50 | `MAX_SYMLINK_TARGETS`, `core/analyze.cpp` |
+| Commits per file or folder | 500 (5 × 100) | `MAX_COMMIT_PAGES`, `github/request.cpp` |
+| Repositories per owner | 300 (3 × 100) | `MAX_REPO_PAGES`, `github/request.cpp` |
+| Changed files in a comparison | 300 (GitHub's limit) | `MAX_COMPARE_FILES`, `github/request.cpp` |
+| Paths per GraphQL history query | 15 | `PATHS_PER_QUERY`, `github/request.cpp` |
+| Commit file lists per code evolution request | 200 | `MAX_COMMIT_DETAILS`, `core/endpoints.cpp` |
+| Non-source files per folder for the GraphQL shortcut | 300 | `MAX_NON_SOURCE_PATHS`, `core/endpoints.cpp` |
+| History paths per references request | 400 | `MAX_HISTORY_PATHS`, `core/endpoints.cpp` |
+| Rename checks per references request | 100 | `MAX_RENAME_REQUESTS`, `core/endpoints.cpp` |
+| Largest file read for references | 256 KiB | `MAX_REFERENCE_FILE_SIZE`, `core/endpoints.cpp` |
+| Unclassified headings listed | 40 | `MAX_UNCLASSIFIED`, `core/endpoints.cpp` |
+| Deepest heading for topics | H3 | `MAX_TOPIC_LEVEL`, `analytics/topics.h` |
+| Largest file treated as a pointer | 150 bytes | `POINTER_MAX_SIZE`, `analytics/drift.h` |
+| Longest extension in prose | 12 characters | `hasFileExtension`, `analytics/references.cpp` |

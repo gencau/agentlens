@@ -11,12 +11,20 @@ set(snapshot_sources
     snapshot/repo_snapshot.cpp
     snapshot/store.cpp)
 
+set(analytics_sources
+    analytics/drift.cpp
+    analytics/introductions.cpp
+    analytics/code_evolution.cpp
+    analytics/references.cpp
+    analytics/topics.cpp)
+
 add_executable(agentlens_server 
                 main.cpp
                 core/endpoints.cpp
                 core/analyze.cpp
                 github/request.cpp
                 ${snapshot_sources}
+                ${analytics_sources}
                 logging/logging.cpp)
 target_compile_options(agentlens_server PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -40,7 +48,13 @@ target_compile_definitions(agentlens_server PRIVATE
 
 add_executable(agentlens_server_tests
     tests/snapshot_test.cpp
-    ${snapshot_sources})
+    tests/drift_test.cpp
+    tests/introductions_test.cpp
+    tests/code_evolution_test.cpp
+    tests/references_test.cpp
+    tests/topics_test.cpp
+    ${snapshot_sources}
+    ${analytics_sources})
 target_link_libraries(agentlens_server_tests PRIVATE agentlens_core agentlens_utils GTest::gtest_main)
 target_compile_options(agentlens_server_tests PRIVATE -Wall -Wextra -Wpedantic)
 include(GoogleTest)

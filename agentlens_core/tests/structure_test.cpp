@@ -61,6 +61,33 @@ TEST(SizeStatsTest, EmptyCollectionIsAllZero)
     EXPECT_EQ(stats.medianSize, 0u);
 }
 
+TEST(SizeStatsTest, SymlinksAreLeftOut)
+{
+    // CLAUDE.md -> AGENTS.md: its 9 bytes are the link's target path, not instructions.
+    Structural structural(makeTyped({
+        ConfigFile("AGENTS.md", ConfigType::Context, 100),
+        ConfigFile("CLAUDE.md", ConfigType::Context, 9, true),
+        ConfigFile("docs/AGENTS.md", ConfigType::Context, 300),
+    }));
+    const SizeStats &stats = structural.getSizeStats();
+
+    EXPECT_EQ(stats.totalSize, 400u);
+    EXPECT_EQ(stats.minSize, 100u);
+    EXPECT_EQ(stats.maxSize, 300u);
+    EXPECT_EQ(stats.meanSize, 200u);
+    EXPECT_EQ(stats.medianSize, 200u);
+
+    // Location still counts the link: it is a config file in that place.
+    EXPECT_EQ(structural.getLocationStats().atTopLevel, 2u);
+}
+
+TEST(SizeStatsTest, OnlySymlinksIsAllZero)
+{
+    Structural structural(makeTyped({ConfigFile("CLAUDE.md", ConfigType::Context, 9, true)}));
+    EXPECT_EQ(structural.getSizeStats().totalSize, 0u);
+    EXPECT_EQ(structural.getSizeStats().maxSize, 0u);
+}
+
 TEST(SizeStatsTest, SingleFile)
 {
     Structural structural(makeCollection({{"AGENTS.md", 42}}));

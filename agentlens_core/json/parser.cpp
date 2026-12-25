@@ -29,7 +29,11 @@ std::vector<GitHubTreeFile> parseFilesFromJson(const json& jsonFile)
                 size = element.at("size").get<int>();
                 path = element.at("path").get<std::string>();
 
-                file = {path, size};
+                file.path = path;
+                file.optSize = size;
+                file.isSymlink = element.contains("mode") && element["mode"] == "120000";
+                if (element.contains("sha") && element["sha"].is_string())
+                    file.blobSha = element["sha"].get<std::string>();
                 paths.push_back(file);
             }
             catch(const std::exception& e)

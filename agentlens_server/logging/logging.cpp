@@ -6,7 +6,7 @@
 
 #include "logging.h"
 
-// httplib runs handlers on several threads; the mutex keeps lines from interleaving.
+// Writes a line to stderr; the mutex keeps lines from different threads from interleaving.
 void logLine(const std::string& message)
 {
     // log a message with the timestamp

@@ -3,37 +3,33 @@
 
 #include "config_types.h"
 
-// Agent configuration paths for Claude Code, Codex, Gemini CLI and GitHub Copilot,
-// from each agent's documentation (December 2026). We only see a repository's paths,
-// not file contents, so some configuration can't be told apart:
-// - Claude and Gemini hooks live inside their settings.json, and Codex and Gemini MCP
-//   servers inside their settings file: those files count as Settings.
-// - Codex .codex/rules/*.rules and Gemini .gemini/policies/*.toml are command
-//   permission policies, not instructions, so they count as Settings, not Rule.
-// - Files inside a plugin (Claude Code, Codex, Copilot) or a Gemini CLI extension count
-//   as Plugin, whatever they are: they are packaged to be installed in other projects.
-//   The agents read each other's plugin formats, so the formats are not told apart.
+// Path rules that classify agent configuration files for Claude Code, Codex, Gemini CLI,
+// GitHub Copilot and Cursor.
 
 // A file with one of these names is configuration wherever it is in the repository.
 struct NameRule
 {
     std::string_view fileName;
     ConfigType type;
+    Agents writtenFor;           // whose format it is; 0 for a shared format
+    Agents readBy;               // every agent that reads it, including writtenFor
 };
 
 constexpr NameRule nameRules[] = {
-    {"AGENTS.md",          ConfigType::Context},   // Codex, Copilot, Claude, Gemini (if configured)
-    {"AGENTS.override.md", ConfigType::Context},   // Codex: read instead of AGENTS.md
-    {"CLAUDE.md",          ConfigType::Context},   // Claude
-    {"CLAUDE.local.md",    ConfigType::Context},   // Claude: personal, usually not committed
-    {"GEMINI.md",          ConfigType::Context},   // Gemini
-    {".mcp.json",          ConfigType::MCP},       // Claude (repository root), Copilot CLI
-    {"gemini-extension.json", ConfigType::Plugin}, // Gemini: an extension's manifest
+    {"AGENTS.md",             ConfigType::Context,  0,             Agent::Codex | Agent::Copilot | Agent::Cursor},  // open standard
+    {"AGENTS.override.md",    ConfigType::Context,  Agent::Codex,  Agent::Codex},                    // read instead of AGENTS.md
+    {"CLAUDE.md",             ConfigType::Context,  Agent::Claude, Agent::Claude | Agent::Copilot | Agent::Cursor},
+    {"CLAUDE.local.md",       ConfigType::Context,  Agent::Claude, Agent::Claude},                   // personal, usually not committed
+    {"GEMINI.md",             ConfigType::Context,  Agent::Gemini, Agent::Gemini | Agent::Copilot},  // Copilot CLI
+    {".mcp.json",             ConfigType::MCP,      0,             Agent::Claude | Agent::Copilot},  // shared: Claude at the repository root, Copilot CLI
+    {"gemini-extension.json", ConfigType::Plugin,   Agent::Gemini, Agent::Gemini},                   // an extension's manifest
+    {".cursorrules",          ConfigType::Context,  Agent::Cursor, Agent::Cursor},                   // older, before .cursor/rules
+    {".cursorignore",         ConfigType::Settings, Agent::Cursor, Agent::Cursor},                   // files the agent must not read
+    {".cursorindexingignore", ConfigType::Settings, Agent::Cursor, Agent::Cursor},                   // files left out of the index
 };
 
-// A file inside a folder. The folder can itself be anywhere in the repository (so
-// "packages/web/.claude/agents" matches ".claude/agents"), since the agents also read
-// configuration from subfolders of a project.
+// A file inside a folder. The folder can be anywhere in the repository:
+// "packages/web/.claude/agents" matches ".claude/agents".
 struct FolderRule
 {
     std::string_view folder;     // one or more folders, e.g. ".claude/agents"
@@ -42,102 +38,165 @@ struct FolderRule
                                  // (both "" matches every file in the folder)
     bool subfolders;             // true: files in subfolders of folder count too
     ConfigType type;
+    Agents writtenFor;           // whose format it is; 0 for a shared format
+    Agents readBy;               // every agent that reads it, including writtenFor
 };
 
 constexpr FolderRule folderRules[] = {
     // Context
-    {".github",              "copilot-instructions.md", "",                 false, ConfigType::Context},   // Copilot
+    {".github",              "copilot-instructions.md", "",                 false, ConfigType::Context,  Agent::Copilot, Agent::Copilot},
 
     // Commands
-    {".claude/commands",     "",                        ".md",              true,  ConfigType::Command},   // Claude, Copilot CLI
-    {".gemini/commands",     "",                        ".toml",            true,  ConfigType::Command},   // Gemini
-    {".github/prompts",      "",                        ".prompt.md",       false, ConfigType::Command},   // Copilot in VS Code
+    {".claude/commands",     "",                        ".md",              true,  ConfigType::Command,  Agent::Claude,  Agent::Claude | Agent::Copilot},   // Copilot CLI
+    {".gemini/commands",     "",                        ".toml",            true,  ConfigType::Command,  Agent::Gemini,  Agent::Gemini},
+    {".github/prompts",      "",                        ".prompt.md",       false, ConfigType::Command,  Agent::Copilot, Agent::Copilot},                   // in VS Code
+    {".cursor/commands",     "",                        ".md",              false, ConfigType::Command,  Agent::Cursor,  Agent::Cursor},                    // in older docs only
 
     // Subagents
-    {".claude/agents",       "",                        ".md",              true,  ConfigType::Subagent},  // Claude, Copilot CLI
-    {".codex/agents",        "",                        ".toml",            true,  ConfigType::Subagent},  // Codex
-    {".gemini/agents",       "",                        ".md",              false, ConfigType::Subagent},  // Gemini
-    {".github/agents",       "",                        ".md",              false, ConfigType::Subagent},  // Copilot (*.agent.md or *.md)
-    {".github/chatmodes",    "",                        ".chatmode.md",     false, ConfigType::Subagent},  // Copilot, older name
+    {".claude/agents",       "",                        ".md",              true,  ConfigType::Subagent, Agent::Claude,  Agent::Claude | Agent::Copilot | Agent::Cursor},   // Copilot CLI
+    {".codex/agents",        "",                        ".toml",            true,  ConfigType::Subagent, Agent::Codex,   Agent::Codex},
+    {".gemini/agents",       "",                        ".md",              false, ConfigType::Subagent, Agent::Gemini,  Agent::Gemini},
+    {".github/agents",       "",                        ".md",              false, ConfigType::Subagent, Agent::Copilot, Agent::Copilot},                   // *.agent.md or *.md
+    {".github/chatmodes",    "",                        ".chatmode.md",     false, ConfigType::Subagent, Agent::Copilot, Agent::Copilot},                   // older name
+    {".cursor/agents",       "",                        ".md",              false, ConfigType::Subagent, Agent::Cursor,  Agent::Cursor},
 
     // Skills: one folder per skill, with a SKILL.md in it
-    {".claude/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill},     // Claude, Copilot
-    {".agents/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill},     // Codex, Gemini, Copilot
-    {".codex/skills",        "SKILL.md",                "",                 true,  ConfigType::Skill},     // Codex
-    {".gemini/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill},     // Gemini
-    {".github/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill},     // Copilot
-    {".cursor/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill},     // Cursor
+    {".claude/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill,    Agent::Claude,  Agent::Claude | Agent::Copilot | Agent::Cursor},
+    {".agents/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill,    0,              Agent::Codex | Agent::Gemini | Agent::Copilot | Agent::Cursor},
+    {".codex/skills",        "SKILL.md",                "",                 true,  ConfigType::Skill,    Agent::Codex,   Agent::Codex | Agent::Cursor},
+    {".gemini/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill,    Agent::Gemini,  Agent::Gemini},
+    {".github/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill,    Agent::Copilot, Agent::Copilot},
+    {".cursor/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill,    Agent::Cursor,  Agent::Cursor},
 
     // Settings
-    {".claude",              "settings.json",           "",                 false, ConfigType::Settings},  // Claude (also holds hooks)
-    {".claude",              "settings.local.json",     "",                 false, ConfigType::Settings},  // Claude, personal
-    {".codex",               "config.toml",             "",                 false, ConfigType::Settings},  // Codex (also MCP, hooks)
-    {".gemini",              "settings.json",           "",                 false, ConfigType::Settings},  // Gemini (also MCP, hooks)
-    {".github/copilot",      "settings.json",           "",                 false, ConfigType::Settings},  // Copilot CLI
-    {".github/copilot",      "settings.local.json",     "",                 false, ConfigType::Settings},  // Copilot CLI, personal
-    {".github/workflows",    "copilot-setup-steps.yml", "",                 false, ConfigType::Settings},  // Copilot cloud agent
-    {".codex/rules",         "",                        ".rules",           false, ConfigType::Settings},  // Codex command permissions
-    {".gemini/policies",     "",                        ".toml",            false, ConfigType::Settings},  // Gemini command permissions
+    {".claude",              "settings.json",           "",                 false, ConfigType::Settings, Agent::Claude,  Agent::Claude | Agent::Cursor},    // also holds hooks, which Cursor runs
+    {".claude",              "settings.local.json",     "",                 false, ConfigType::Settings, Agent::Claude,  Agent::Claude | Agent::Cursor},    // personal
+    {".codex",               "config.toml",             "",                 false, ConfigType::Settings, Agent::Codex,   Agent::Codex},                     // also MCP, hooks
+    {".gemini",              "settings.json",           "",                 false, ConfigType::Settings, Agent::Gemini,  Agent::Gemini},                    // also MCP, hooks
+    {".github/copilot",      "settings.json",           "",                 false, ConfigType::Settings, Agent::Copilot, Agent::Copilot},                   // Copilot CLI
+    {".github/copilot",      "settings.local.json",     "",                 false, ConfigType::Settings, Agent::Copilot, Agent::Copilot},                   // Copilot CLI, personal
+    {".github/workflows",    "copilot-setup-steps.yml", "",                 false, ConfigType::Settings, Agent::Copilot, Agent::Copilot},                   // cloud agent
+    {".codex/rules",         "",                        ".rules",           false, ConfigType::Settings, Agent::Codex,   Agent::Codex},                     // command permissions
+    {".gemini/policies",     "",                        ".toml",            false, ConfigType::Settings, Agent::Gemini,  Agent::Gemini},                    // command permissions
+    {".cursor",              "permissions.json",        "",                 false, ConfigType::Settings, Agent::Cursor,  Agent::Cursor},                    // command permissions
+    {".cursor",              "cli.json",                "",                 false, ConfigType::Settings, Agent::Cursor,  Agent::Cursor},                    // older CLI permissions
+    {".cursor",              "environment.json",        "",                 false, ConfigType::Settings, Agent::Cursor,  Agent::Cursor},                    // cloud agents
+    {".cursor",              "worktrees.json",          "",                 false, ConfigType::Settings, Agent::Cursor,  Agent::Cursor},                    // setup of parallel agents
 
     // Hooks
-    {".codex",               "hooks.json",              "",                 false, ConfigType::Hook},      // Codex
-    {".github/hooks",        "",                        ".json",            false, ConfigType::Hook},      // Copilot
+    {".codex",               "hooks.json",              "",                 false, ConfigType::Hook,     Agent::Codex,   Agent::Codex},
+    {".github/hooks",        "",                        ".json",            false, ConfigType::Hook,     Agent::Copilot, Agent::Copilot},
+    {".cursor",              "hooks.json",              "",                 false, ConfigType::Hook,     Agent::Cursor,  Agent::Cursor},
 
     // Rules: instructions that only apply to some files
-    {".claude/rules",        "",                        ".md",              true,  ConfigType::Rule},      // Claude, Copilot CLI
-    {".github/instructions", "",                        ".instructions.md", true,  ConfigType::Rule},      // Copilot
+    {".claude/rules",        "",                        ".md",              true,  ConfigType::Rule,     Agent::Claude,  Agent::Claude | Agent::Copilot},   // Copilot CLI
+    {".github/instructions", "",                        ".instructions.md", true,  ConfigType::Rule,     Agent::Copilot, Agent::Copilot},
+    {".cursor/rules",        "",                        ".mdc",             true,  ConfigType::Rule,     Agent::Cursor,  Agent::Cursor},
 
     // MCP servers
-    {".github",              "mcp.json",                "",                 false, ConfigType::MCP},       // Copilot CLI
-    {".vscode",              "mcp.json",                "",                 false, ConfigType::MCP},       // Copilot in VS Code
+    {".github",              "mcp.json",                "",                 false, ConfigType::MCP,      Agent::Copilot, Agent::Copilot},                   // Copilot CLI
+    {".vscode",              "mcp.json",                "",                 false, ConfigType::MCP,      Agent::Copilot, Agent::Copilot},                   // in VS Code
+    {".cursor",              "mcp.json",                "",                 false, ConfigType::MCP,      Agent::Cursor,  Agent::Cursor},
 
     // Plugins: the manifests (see manifestFolders) and marketplaces, which list plugins.
     // A plugin's other files are in pluginRules below.
-    {".claude-plugin",       "plugin.json",             "",                 false, ConfigType::Plugin},    // Claude, Codex, Copilot
-    {".codex-plugin",        "plugin.json",             "",                 false, ConfigType::Plugin},    // Codex
-    {".cursor-plugin",       "plugin.json",             "",                 false, ConfigType::Plugin},    // Cursor, Codex
-    {".plugin",              "plugin.json",             "",                 false, ConfigType::Plugin},    // Copilot (older format)
-    {".github/plugin",       "plugin.json",             "",                 false, ConfigType::Plugin},    // Copilot
-    {".claude-plugin",       "marketplace.json",        "",                 false, ConfigType::Plugin},    // Claude, Codex, Copilot
-    {".cursor-plugin",       "marketplace.json",        "",                 false, ConfigType::Plugin},    // Cursor, Codex
-    {".plugin",              "marketplace.json",        "",                 false, ConfigType::Plugin},    // Copilot
-    {".github/plugin",       "marketplace.json",        "",                 false, ConfigType::Plugin},    // Copilot
-    {".agents/plugins",      "marketplace.json",        "",                 false, ConfigType::Plugin},    // Codex
-    {".agents/plugins",      "api_marketplace.json",    "",                 false, ConfigType::Plugin},    // Codex
+    {".claude-plugin",       "plugin.json",             "",                 false, ConfigType::Plugin,   Agent::Claude,  Agent::Claude | Agent::Codex | Agent::Copilot},
+    {".codex-plugin",        "plugin.json",             "",                 false, ConfigType::Plugin,   Agent::Codex,   Agent::Codex},
+    {".cursor-plugin",       "plugin.json",             "",                 false, ConfigType::Plugin,   Agent::Cursor,  Agent::Cursor | Agent::Codex},
+    {".plugin",              "plugin.json",             "",                 false, ConfigType::Plugin,   Agent::Copilot, Agent::Copilot},                   // older format
+    {".github/plugin",       "plugin.json",             "",                 false, ConfigType::Plugin,   Agent::Copilot, Agent::Copilot},
+    {".claude-plugin",       "marketplace.json",        "",                 false, ConfigType::Plugin,   Agent::Claude,  Agent::Claude | Agent::Codex | Agent::Copilot},
+    {".cursor-plugin",       "marketplace.json",        "",                 false, ConfigType::Plugin,   Agent::Cursor,  Agent::Cursor | Agent::Codex},
+    {".plugin",              "marketplace.json",        "",                 false, ConfigType::Plugin,   Agent::Copilot, Agent::Copilot},
+    {".github/plugin",       "marketplace.json",        "",                 false, ConfigType::Plugin,   Agent::Copilot, Agent::Copilot},
+    {".agents/plugins",      "marketplace.json",        "",                 false, ConfigType::Plugin,   Agent::Codex,   Agent::Codex},
+    {".agents/plugins",      "api_marketplace.json",    "",                 false, ConfigType::Plugin,   Agent::Codex,   Agent::Codex},
 };
 
 // The folders a plugin's manifest (plugin.json) can be in, relative to the plugin's
 // folder: "my-plugin/.codex-plugin/plugin.json" is a plugin in "my-plugin".
-constexpr std::string_view manifestFolders[] = {
-    ".claude-plugin",   // Claude; Codex and Copilot read it too
-    ".codex-plugin",    // Codex
-    ".cursor-plugin",   // Cursor; Codex reads it too
-    ".plugin",          // Copilot (older format)
-    ".github/plugin",   // Copilot
+// The agents are the ones a plugin with that manifest is written for and read by.
+struct ManifestFolder
+{
+    std::string_view folder;
+    Agents writtenFor;
+    Agents readBy;
 };
+
+constexpr ManifestFolder manifestFolders[] = {
+    {".claude-plugin",   Agent::Claude,  Agent::Claude | Agent::Codex | Agent::Copilot},
+    {".codex-plugin",    Agent::Codex,   Agent::Codex},
+    {".cursor-plugin",   Agent::Cursor,  Agent::Cursor | Agent::Codex},
+    {".plugin",          Agent::Copilot, Agent::Copilot},       // older format
+    {".github/plugin",   Agent::Copilot, Agent::Copilot},
+};
+
+// The two manifests that are not in a manifest folder.
+constexpr ManifestFolder agentPluginsManifest = {"", 0, Agent::Codex | Agent::Copilot};   // plain plugin.json, an open standard
+constexpr ManifestFolder geminiExtensionManifest = {"", Agent::Gemini, Agent::Gemini};    // gemini-extension.json
 
 // The files of a plugin or extension. Here the folder is relative to the plugin's own
 // folder and must be at the top: for a plugin in "my-plugin", "commands" matches
 // "my-plugin/commands/review.md" but not "my-plugin/docs/commands/review.md".
-// "" is the plugin's folder.
+// "" is the plugin's folder. The agent columns are 0: a plugin's files are for the
+// agents its manifests are for (see findPluginRoots).
 constexpr FolderRule pluginRules[] = {
-    {"commands",             "",                        ".md",              true,  ConfigType::Plugin},    // Claude
-    {"commands",             "",                        ".toml",            true,  ConfigType::Plugin},    // Gemini
-    {"agents",               "",                        ".md",              true,  ConfigType::Plugin},    // Claude
-    {"skills",               "SKILL.md",                "",                 true,  ConfigType::Plugin},    // Claude, Gemini
-    {"hooks",                "hooks.json",              "",                 false, ConfigType::Plugin},    // Claude, Gemini
-    {"",                     "hooks.json",              "",                 false, ConfigType::Plugin},    // Copilot
-    {"",                     ".mcp.json",               "",                 false, ConfigType::Plugin},    // Claude, Codex, Copilot
-    {"",                     "mcp.json",                "",                 false, ConfigType::Plugin},    // Agent Plugins format
-    {".github",              "mcp.json",                "",                 false, ConfigType::Plugin},    // Copilot
-    {"",                     "lsp.json",                "",                 false, ConfigType::Plugin},    // Copilot: language servers
-    {".github",              "lsp.json",                "",                 false, ConfigType::Plugin},    // Copilot: language servers
-    {"",                     ".app.json",               "",                 false, ConfigType::Plugin},    // Codex: apps
-    {"",                     "SKILL.md",                "",                 false, ConfigType::Plugin},    // Copilot: a plugin that is one skill
-    {"",                     "GEMINI.md",               "",                 false, ConfigType::Plugin},    // Gemini
-    {"",                     "plugin.json",             "",                 false, ConfigType::Plugin},    // Agent Plugins format: the manifest
-    {"com.github.copilot",   "",                        "",                 true,  ConfigType::Plugin},    // Agent Plugins format, Copilot part: every file
+    {"commands",             "",                        ".md",              true,  ConfigType::Plugin, 0, 0},    // Claude
+    {"commands",             "",                        ".toml",            true,  ConfigType::Plugin, 0, 0},    // Gemini
+    {"agents",               "",                        ".md",              true,  ConfigType::Plugin, 0, 0},    // Claude, Cursor
+    {"rules",                "",                        ".mdc",             true,  ConfigType::Plugin, 0, 0},    // Cursor
+    {"rules",                "",                        ".md",              true,  ConfigType::Plugin, 0, 0},    // Cursor
+    {"skills",               "SKILL.md",                "",                 true,  ConfigType::Plugin, 0, 0},    // Claude, Gemini
+    {"hooks",                "hooks.json",              "",                 false, ConfigType::Plugin, 0, 0},    // Claude, Gemini
+    {"",                     "hooks.json",              "",                 false, ConfigType::Plugin, 0, 0},    // Copilot
+    {"",                     ".mcp.json",               "",                 false, ConfigType::Plugin, 0, 0},    // Claude, Codex, Copilot
+    {"",                     "mcp.json",                "",                 false, ConfigType::Plugin, 0, 0},    // Agent Plugins format
+    {".github",              "mcp.json",                "",                 false, ConfigType::Plugin, 0, 0},    // Copilot
+    {"",                     "lsp.json",                "",                 false, ConfigType::Plugin, 0, 0},    // Copilot: language servers
+    {".github",              "lsp.json",                "",                 false, ConfigType::Plugin, 0, 0},    // Copilot: language servers
+    {"",                     ".app.json",               "",                 false, ConfigType::Plugin, 0, 0},    // Codex: apps
+    {"",                     "SKILL.md",                "",                 false, ConfigType::Plugin, 0, 0},    // Copilot: a plugin that is one skill
+    {"",                     "GEMINI.md",               "",                 false, ConfigType::Plugin, 0, 0},    // Gemini
+    {"",                     "plugin.json",             "",                 false, ConfigType::Plugin, 0, 0},    // Agent Plugins format: the manifest
+    {"com.github.copilot",   "",                        "",                 true,  ConfigType::Plugin, 0, 0},    // Agent Plugins format, Copilot part: every file
 };
+
+// Each agent's name, in the order of the Agent bits.
+struct AgentName
+{
+    Agents agent;
+    std::string_view name;
+};
+
+constexpr AgentName agentNameList[] = {
+    {Agent::Claude,  "Claude"},
+    {Agent::Codex,   "Codex"},
+    {Agent::Gemini,  "Gemini"},
+    {Agent::Copilot, "Copilot"},
+    {Agent::Cursor,  "Cursor"},
+};
+
+std::vector<std::string_view> agentNames(Agents agents)
+{
+    std::vector<std::string_view> names;
+    for (const AgentName& entry : agentNameList)
+    {
+        // & keeps only the bits set in both: non-zero if this agent's bit is in agents.
+        if ((agents & entry.agent) != 0)
+            names.push_back(entry.name);
+    }
+    return names;
+}
+
+std::optional<Agents> agentFromString(std::string_view name)
+{
+    for (const AgentName& entry : agentNameList)
+    {
+        if (entry.name == name)
+            return entry.agent;
+    }
+    return std::nullopt;
+}
 
 static bool endsWith(const std::string& text, std::string_view suffix)
 {
@@ -216,18 +275,40 @@ static bool isPluginFile(const std::filesystem::path& path, const std::filesyste
     return false;
 }
 
-// For a plugin.json in one of manifestFolders, the plugin's folder:
-// "plugins/legal/.github/plugin/plugin.json" gives "plugins/legal".
-static std::optional<std::filesystem::path> pluginRootOfManifest(const std::filesystem::path& path)
+// The agents a plugin is written for and read by.
+struct PluginAgents
+{
+    Agents writtenFor = 0;
+    Agents readBy = 0;
+};
+
+// A plugin's folder and its agents.
+struct PluginRoot
+{
+    std::filesystem::path folder;
+    PluginAgents agents;
+};
+
+// Adds a manifest's agents to a plugin's: a plugin with .claude-plugin and .codex-plugin
+// manifests is written for both Claude and Codex.
+static void addManifest(PluginAgents& plugin, const ManifestFolder& manifest)
+{
+    plugin.writtenFor |= manifest.writtenFor;
+    plugin.readBy |= manifest.readBy;
+}
+
+// For a plugin.json in one of manifestFolders, the plugin it belongs to:
+// "plugins/legal/.github/plugin/plugin.json" gives "plugins/legal", read by Copilot.
+static std::optional<PluginRoot> pluginOfManifest(const std::filesystem::path& path)
 {
     if (path.filename() != "plugin.json")
         return std::nullopt;
 
     const std::filesystem::path parent = path.parent_path();
     const std::vector<std::filesystem::path> folders(parent.begin(), parent.end());
-    for (std::string_view manifestFolder : manifestFolders)
+    for (const ManifestFolder& manifestFolder : manifestFolders)
     {
-        const std::filesystem::path manifestPath(manifestFolder);
+        const std::filesystem::path manifestPath(manifestFolder.folder);
         const std::vector<std::filesystem::path> wanted(manifestPath.begin(), manifestPath.end());
         if (wanted.size() > folders.size())
             continue;
@@ -241,7 +322,10 @@ static std::optional<std::filesystem::path> pluginRootOfManifest(const std::file
         std::filesystem::path root;
         for (size_t i = 0; i < start; ++i)
             root /= folders[i];
-        return root;
+        PluginRoot plugin;
+        plugin.folder = root;
+        addManifest(plugin.agents, manifestFolder);
+        return plugin;
     }
     return std::nullopt;
 }
@@ -258,88 +342,94 @@ static bool hasPluginFiles(const std::vector<std::filesystem::path>& paths,
     return false;
 }
 
-// Adds root unless it is already there (a plugin can have manifests for several agents).
-static void addRoot(std::vector<std::filesystem::path>& roots, const std::filesystem::path& root)
-{
-    if (std::find(roots.begin(), roots.end(), root) == roots.end())
-        roots.push_back(root);
-}
-
-static std::vector<std::filesystem::path> findPluginRoots(
+// The plugins' folders, each with its agents. A plugin with manifests for several
+// agents (e.g. .claude-plugin and .codex-plugin) is for all of them.
+static std::map<std::filesystem::path, PluginAgents> findPluginRoots(
     const std::vector<std::filesystem::path>& paths)
 {
-    std::vector<std::filesystem::path> roots;
+    std::map<std::filesystem::path, PluginAgents> roots;
     std::vector<std::filesystem::path> maybeRoots;   // folders with a plain plugin.json
 
     for (const std::filesystem::path& path : paths)
     {
-        if (std::optional<std::filesystem::path> root = pluginRootOfManifest(path))
-            addRoot(roots, *root);
+        // roots[folder] starts with no agents for a new folder; each manifest adds its own.
+        if (std::optional<PluginRoot> plugin = pluginOfManifest(path))
+        {
+            roots[plugin->folder].writtenFor |= plugin->agents.writtenFor;
+            roots[plugin->folder].readBy |= plugin->agents.readBy;
+        }
         else if (path.filename() == "plugin.json")
             maybeRoots.push_back(path.parent_path());
 
         // "my-extension/gemini-extension.json": the extension is "my-extension".
         if (path.filename() == "gemini-extension.json")
-            addRoot(roots, path.parent_path());
+            addManifest(roots[path.parent_path()], geminiExtensionManifest);
     }
 
-    // A plain plugin.json is the shared "Agent Plugins" format, but other projects use
-    // that name too (e.g. Grafana plugins), and we can't read the file to check. So it
-    // only counts when the folder also has plugin files, like skills/<name>/SKILL.md.
+    // A plain plugin.json ("Agent Plugins" format) only counts when the folder also has
+    // plugin files, like skills/<name>/SKILL.md.
     for (const std::filesystem::path& root : maybeRoots)
     {
         if (hasPluginFiles(paths, root))
-            addRoot(roots, root);
+            addManifest(roots[root], agentPluginsManifest);
     }
     return roots;
 }
 
-static std::optional<ConfigType> classifyConfig(
-    const std::filesystem::path& path,
-    const std::vector<std::filesystem::path>& pluginRoots)
-{
-    // Inside a plugin, the plugin's layout comes first: its GEMINI.md or .mcp.json is
-    // part of the plugin, not the project's own configuration.
-    for (const std::filesystem::path& pluginRoot : pluginRoots)
-    {
-        if (isPluginFile(path, pluginRoot))
-            return ConfigType::Plugin;
-    }
-
-    return classifyConfig(path);
-}
-
-std::optional<ConfigType> classifyConfig(const std::filesystem::path& path)
+// One file on its own: its type and agents from the name and folder rules.
+static std::optional<ClassifiedConfig> classifyOne(const std::filesystem::path& path)
 {
     const std::string fileName = path.filename().string();
 
     for (const NameRule& rule : nameRules)
     {
         if (fileName == rule.fileName)
-            return rule.type;
+            return ClassifiedConfig{rule.type, rule.writtenFor, rule.readBy};
     }
 
     for (const FolderRule& rule : folderRules)
     {
         if (matchesFileName(fileName, rule) && isInFolder(path, rule))
-            return rule.type;
+            return ClassifiedConfig{rule.type, rule.writtenFor, rule.readBy};
     }
     return std::nullopt; // Unknown config type
 }
 
-std::map<std::filesystem::path, ConfigType> 
+static std::optional<ClassifiedConfig> classifyOne(
+    const std::filesystem::path& path,
+    const std::map<std::filesystem::path, PluginAgents>& pluginRoots)
+{
+    // A file inside a plugin is a Plugin file, e.g. the plugin's GEMINI.md or .mcp.json.
+    for (const auto& [pluginRoot, agents] : pluginRoots)
+    {
+        if (isPluginFile(path, pluginRoot))
+            return ClassifiedConfig{ConfigType::Plugin, agents.writtenFor, agents.readBy};
+    }
+
+    return classifyOne(path);
+}
+
+std::optional<ConfigType> classifyConfig(const std::filesystem::path& path)
+{
+    std::optional<ClassifiedConfig> config = classifyOne(path);
+    if (!config)
+        return std::nullopt;
+    return config->type;
+}
+
+std::map<std::filesystem::path, ClassifiedConfig> 
     classifyConfigs(const std::vector<std::filesystem::path>& paths)
 {
-    // Get plugins first, as they contain other configuration types
-    const std::vector<std::filesystem::path> pluginRoots = findPluginRoots(paths);
-    std::map<std::filesystem::path, ConfigType> configs;
+    // Find the plugins first, then classify each file
+    const std::map<std::filesystem::path, PluginAgents> pluginRoots = findPluginRoots(paths);
+    std::map<std::filesystem::path, ClassifiedConfig> configs;
 
     for (const auto& path : paths)
     {
-        auto type = classifyConfig(path, pluginRoots);
-        if (!type)
+        auto config = classifyOne(path, pluginRoots);
+        if (!config)
             continue;
-        configs[path] = *type;
+        configs[path] = *config;
     }
     return configs;
 }

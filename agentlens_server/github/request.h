@@ -1,6 +1,8 @@
 #pragma once
 
+#include <map>
 #include <optional>
+#include <set>
 #include <tuple>
 #include <vector>
 #include "commit.h"
@@ -49,5 +51,48 @@ extern GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& re
 extern std::tuple<GitHubResponse, bool> getGitHubTree(std::string_view repo_string, std::string_view commitSha);
 extern std::tuple<GitHubResponse, std::optional<GitHubRepos>> getReposForOwner(const std::string& owner);
 extern GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata);
+// One file in a commit: its path, how it changed ("added", "modified", "removed",
+// "renamed", ...), and for a rename, the path it had before.
+struct FileChange
+{
+    std::string filename;
+    std::string status;
+    std::string previousFilename;
+};
+
+// The text of a blob (a file's content in git), by its sha.
+extern std::tuple<GitHubResponse, std::string> getBlobText(const std::string& repo_string,
+                                                          const std::string& blobSha);
+extern std::tuple<GitHubResponse, std::string> getSymlinkTarget(const std::string& repo_string,
+                                                               const std::string& blobSha);
 extern std::tuple<GitHubResponse,FileCommits> getGitHubCommits(const std::string& repo_string, const std::string& sha,
                                                                const std::string& path);
+// The commits that changed anything under folder ("" for the whole repo) after since
+// (ISO 8601), bot commits left out.
+extern std::tuple<GitHubResponse,FileCommits> getFolderCommitsSince(const std::string& repo_string,
+                                                                    const std::string& sha,
+                                                                    const std::string& folder,
+                                                                    const std::string& since);
+// The files one commit changed (GitHub lists at most 300).
+extern std::tuple<GitHubResponse, std::vector<FileChange>> getCommitFiles(const std::string& repo_string,
+                                                                         const std::string& sha);
+// The paths that differ between base and head (renamed files under both names). nullopt
+// if head isn't ahead of base (the branch was rewritten) or GitHub cut the list short.
+extern std::tuple<GitHubResponse, std::optional<std::set<std::string>>> getChangedFiles(const std::string& repo_string,
+                                                                                      const std::string& base,
+                                                                                      const std::string& head);
+// The newest commit that changed each path, as seen from commit sha: for a path that is
+// gone, the commit that removed or renamed it. A path no commit ever changed maps to
+// nullopt; a path missing from the map wasn't looked up (GitHub stopped answering).
+// Asks GitHub's GraphQL API, many paths per request.
+extern std::tuple<GitHubResponse, std::map<std::string, std::optional<GitHubCommit>>> getLastCommits(
+    const std::string& repo_string, const std::string& sha, const std::vector<std::string>& paths);
+// The commits after since (ISO 8601) that changed any of paths, as seen from commit sha.
+// The vector lists the paths not fully answered (more commits than one query returns):
+// their other commits are missing from the set. Asks GitHub's GraphQL API, many paths per
+// request.
+extern std::tuple<GitHubResponse, std::set<std::string>, std::vector<std::string>> getCommitsTouching(
+                                                                                const std::string& repo_string,
+                                                                                const std::string& sha,
+                                                                                const std::vector<std::string>& paths,
+                                                                                const std::string& since);

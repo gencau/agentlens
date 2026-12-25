@@ -46,14 +46,15 @@ int main(int argc, char* argv[]) {
     for (const auto& path : paths)
         filePaths.push_back(path.path);
 
-    const std::map<std::filesystem::path, ConfigType> types = classifyConfigs(filePaths);
+    const std::map<std::filesystem::path, ClassifiedConfig> types = classifyConfigs(filePaths);
 
     ConfigFileCollection jsonConfigs;
     for (const auto& path : paths)
     {
         const auto type = types.find(path.path);
         if (type != types.end() && path.optSize.has_value())
-            jsonConfigs.addConfig({path.path, type->second, path.optSize.value()});
+            jsonConfigs.addConfig({path.path, type->second.type, path.optSize.value(), path.isSymlink,
+                                   type->second.writtenFor, type->second.readBy, path.blobSha});
     }
     std::cout << "JSON configurations: " << '\n';
     jsonConfigs.print(); 

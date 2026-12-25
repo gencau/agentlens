@@ -98,10 +98,58 @@ int main()
 
 
                 // TODO: save the commits with the repository snapshot
-                send(res, handleGetCommits(repoName));
+                // The commit the page analyzed; checked by the handler.
+                std::string sha = req.has_param("sha") ? req.get_param_value("sha") : "";
+                send(res, handleGetCommits(repoName, sha));
             });
 
-    svr.set_mount_point("/", AGENTLENS_WEB_DIR);
+    svr.Get("/api/codeevolution",
+            [](const Request &req, Response &res)
+            {
+                if (!req.has_param("repo"))
+                    return send(res, errorResponse(400, "missing 'repo' param"));
+
+                std::string repoName = req.get_param_value("repo");
+                if (repoName.find('/') == std::string::npos)
+                    return send(res, errorResponse(400, "invalid 'repo' param"));
+
+                // The commit the page analyzed; checked by the handler.
+                std::string sha = req.has_param("sha") ? req.get_param_value("sha") : "";
+                send(res, handleCodeEvolution(repoName, sha));
+            });
+
+    svr.Get("/api/references",
+            [](const Request &req, Response &res)
+            {
+                if (!req.has_param("repo"))
+                    return send(res, errorResponse(400, "missing 'repo' param"));
+
+                std::string repoName = req.get_param_value("repo");
+                if (repoName.find('/') == std::string::npos)
+                    return send(res, errorResponse(400, "invalid 'repo' param"));
+
+                // The commit the page analyzed; checked by the handler.
+                std::string sha = req.has_param("sha") ? req.get_param_value("sha") : "";
+                send(res, handleReferences(repoName, sha));
+            });
+
+    svr.Get("/api/topics",
+            [](const Request &req, Response &res)
+            {
+                if (!req.has_param("repo"))
+                    return send(res, errorResponse(400, "missing 'repo' param"));
+
+                std::string repoName = req.get_param_value("repo");
+                if (repoName.find('/') == std::string::npos)
+                    return send(res, errorResponse(400, "invalid 'repo' param"));
+
+                // The commit the page analyzed; checked by the handler.
+                std::string sha = req.has_param("sha") ? req.get_param_value("sha") : "";
+                send(res, handleTopics(repoName, sha));
+            });
+
+    // The web files, which the browser must check for a newer version before using its copy.
+    svr.set_mount_point("/", AGENTLENS_WEB_DIR, {{"Cache-Control", "no-cache"}});
 
     if (!svr.listen("localhost", 8080))
     {

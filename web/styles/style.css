@@ -11,8 +11,14 @@
     --accent-text: #ffffff;
     --error: #b42318;
     --error-bg: #fef3f2;
+    /* Status colors (fixed in both themes), always next to an icon shape and a label. */
+    --status-good: #0aac23;
+    --status-warning: #fbb315;
+    --status-serious: #f18a59;
     --chart-bar: #0d9488;       /* chart marks; checked for 3:1 contrast on --surface */
     --chart-bar-hover: #0f766e;
+    --agent-own: #0d9488;       /* own/shared bar in the agent chips: one hue, dark and light */
+    --agent-shared: #9fd3ce;
     /* One color per type, in TYPE_ORDER (scripts.js): Context, Command, Subagent, Skill,
        Settings, Hook, Rule, MCP. A validated categorical order: neighbors stay apart for
        color-blind readers. 2, 3, 4 and 5 are under 3:1 on white, so a type's color is
@@ -52,6 +58,8 @@
         --accent-text: #042f2c;
         --chart-bar: #0fa898;   /* darker than --accent, which is too bright for filled marks */
         --chart-bar-hover: #2dd4bf;
+        --agent-own: #0fa898;
+        --agent-shared: #2f6e68;
         --type-1: #338ced;
         --type-2: #e76624;
         --type-3: #00a888;
@@ -230,6 +238,106 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 .chip.accent { background: var(--accent-soft); color: var(--accent-strong); }
 
+/* The agents: a line of their own under the repository name. */
+.agent-rows { flex-basis: 100%; }
+.agent-chips { align-items: center; gap: 8px; }
+/* "Agents" with its icon, like the Analytics and Maintenance headers. */
+.agents-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 8px;
+    color: var(--text);
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.agents-label .icon { width: 26px; height: 26px; color: var(--accent); }
+
+/* Agent chips are buttons, outlined on the page background: pressing one lists its
+   files in .agent-files. The extra :not(:disabled) outranks the global button:hover rule. */
+.agent-chip {
+    display: inline-grid;
+    gap: 6px;
+    height: auto;
+    padding: 6px 12px 7px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 400;
+    text-align: left;
+}
+
+.agent-chip:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: var(--surface-muted);
+}
+
+/* Pressed: a thicker accent border, no fill, so the bar's light segment stays visible. */
+.agent-chip[aria-pressed="true"],
+.agent-chip[aria-pressed="true"]:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.agent-chip-line { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.agent-chip-name { color: var(--text); font-weight: 600; }
+.agent-chip-count { font-variant-numeric: tabular-nums; }
+.agent-chip-detail { font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+
+/* Own against shared files: 4px tall, rounded ends, a 2px gap between the segments. */
+.agent-bar { display: flex; gap: 2px; height: 4px; }
+.agent-bar span { flex-basis: 0; border-radius: 2px; }
+.agent-bar-own { background: var(--agent-own); }
+.agent-bar-shared { background: var(--agent-shared); }
+
+.agent-note { color: var(--muted); font-size: 0.8rem; }
+
+/* The files of the pressed agent chip, on their own line under the summary. */
+.agent-files {
+    flex-basis: 100%;
+    padding: 4px 8px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.agent-files-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 8px;
+}
+
+.agent-files-header h3 { margin: 0; font-size: 0.9rem; font-weight: 600; }
+
+.agent-file-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.agent-file-list li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 8px;
+    padding: 0 8px;
+}
+
+.agent-file-type { color: var(--muted); font-size: 0.75rem; }
+
+/* "Own format · 1", "Shared · 12": a heading row inside the list, not a file. */
+.agent-file-list li.agent-file-group {
+    display: block;
+    padding: 8px 8px 2px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
 /* ---- Icons ------------------------------------------------------------------ */
 
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -300,6 +408,32 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 .analytics-note.error { color: var(--error); }
 
+/* Topics: the share of files per topic, in two tables side by side when there is room. */
+.topics-caption {
+    margin: 8px 0 6px;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.topics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+    gap: 0 24px;
+    align-items: start;
+}
+
+/* A group's row, with its meter, then its topics indented under it. */
+.stats-table .topic-group-head th { font-weight: 600; }
+.stats-table .topic-row th { padding-left: 20px; color: var(--muted); }
+.stats-table .topic-row th,
+.stats-table .topic-row td { padding-top: 3px; padding-bottom: 3px; border-bottom: none; }
+.stats-table .topic-group tr:last-child th,
+.stats-table .topic-group tr:last-child td { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+
+/* A link in an explanation, like the study the topics come from. */
+.analytics-note a { color: var(--accent-strong); }
+.analytics-note a:hover { color: var(--accent); }
+
 .icon-button {
     display: inline-grid;
     place-items: center;
@@ -329,6 +463,106 @@ button:disabled { opacity: 0.55; cursor: default; }
     border: 1px solid var(--border);
     border-radius: var(--radius);
 }
+
+/* ---- Tabs (Overview / Timeline in the Analytics card) ---- */
+.tabs {
+    display: flex;
+    flex-wrap: wrap;   /* on a narrow screen the tabs take two lines instead of widening the card */
+    gap: 4px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+/* The extra :not(:disabled) outranks the global button:hover rule. */
+.tab,
+.tab:hover:not(:disabled) {
+    height: auto;
+    margin-bottom: -1px;
+    padding: 6px 12px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.tab:hover:not(:disabled) { color: var(--text); }
+
+/* A panel's own display (e.g. grid) would otherwise win over the hidden attribute. */
+[role="tabpanel"][hidden] { display: none; }
+
+/* A long panel scrolls inside its card, so the tabs stay close and the page doesn't grow
+   with every file. The padding keeps the scroll bar off the content. */
+#analytics-card [role="tabpanel"],
+#maintenance-card [role="tabpanel"] {
+    max-height: 70vh;
+    overflow-y: auto;
+    padding-right: 6px;
+}
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+
+/* ---- Timeline: when each type was introduced ---- */
+.intro-date { font-variant-numeric: tabular-nums; color: inherit; white-space: nowrap; }
+a.intro-date { text-decoration: none; }
+a.intro-date:hover { color: var(--accent); text-decoration: underline; }
+
+/* One row per type: name, date, and a track with its bar. */
+.timeline { margin: 0 0 8px; padding: 0; list-style: none; }
+
+.timeline-row {
+    display: grid;
+    grid-template-columns: 8.5rem 8.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0;
+    font-size: 0.85rem;
+}
+
+.timeline-row:not(.timeline-axis):hover { background: var(--surface-muted); }
+
+.timeline-type { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
+
+.timeline-track { position: relative; height: 12px; }
+
+/* Faint lines at each tick, behind the bars. */
+.timeline-grid {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    border-left: 1px solid var(--border);
+}
+
+/* From the first commit to today: rounded at the start, the end that carries the data. */
+.timeline-bar {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    height: 8px;
+    border-radius: 4px 0 0 4px;
+}
+
+/* Cut-off history: a dashed line before the bar, the type may have started there. */
+.timeline-maybe {
+    position: absolute;
+    top: 5px;
+    left: 0;
+    border-top: 2px dashed;
+    opacity: 0.6;
+}
+
+.timeline-axis { padding-top: 2px; }
+.timeline-axis .timeline-track { height: 1rem; }
+
+.timeline-tick {
+    position: absolute;
+    transform: translateX(-50%);
+    color: var(--muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.timeline-today { right: 0; transform: none; }
 
 .analytics-section h4 {
     display: flex;
@@ -651,7 +885,9 @@ button:disabled { opacity: 0.55; cursor: default; }
 }
 
 .tile li a,
-.tile li span.path {
+.tile li span.path,
+.agent-file-list li a,
+.agent-file-list li span.path {
     display: block;
     padding: 6px 8px;
     border-radius: var(--radius);
@@ -662,31 +898,179 @@ button:disabled { opacity: 0.55; cursor: default; }
 }
 
 /* Paths wrap only at the <wbr> after each "/", never inside a segment... */
-.tile .seg { white-space: nowrap; }
+.tile .seg,
+.agent-file-list .seg { white-space: nowrap; }
 
 /* ...except a segment too long for the tile, which may break anywhere. */
-.tile .seg.long {
+.tile .seg.long,
+.agent-file-list .seg.long {
     white-space: normal;
     overflow-wrap: anywhere;
 }
 
 .tile li a:hover,
-.tile li a:focus-visible {
+.tile li a:focus-visible,
+.agent-file-list li a:hover,
+.agent-file-list li a:focus-visible {
     outline: none;
     background: var(--surface-muted);
 }
 
 .tile li a:hover .file,
-.tile li a:focus-visible .file { color: var(--accent); }
+.tile li a:focus-visible .file,
+.agent-file-list li a:hover .file,
+.agent-file-list li a:focus-visible .file { color: var(--accent); }
 
-.tile .dir { color: var(--muted); }
-.tile .file { font-weight: 600; }
+.tile .dir,
+.agent-file-list .dir { color: var(--muted); }
+.tile .file,
+.agent-file-list .file { font-weight: 600; }
 
 /* ---- Maintenance patterns: commits over time (commitChart in scripts.js) ------ */
 
 /* The id makes these win over the children's own margins (e.g. .line-chart's). */
 #maintenance-body > * + *,
+#maintenance-body [role="tabpanel"] > * + *,
 #maintenance-body .maintenance-view > * + * { margin-top: 14px; }
+
+/* ---- Mirrored instructions (mirrorSection in scripts.js) ---------------------- */
+
+.mirror-group {
+    margin-top: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.mirror-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+
+/* Code co-evolution: the same frame, with a short list of facts under the folder. */
+.code-details {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.code-details li + li { margin-top: 2px; }
+
+/* "Files that apply to packages/web/" heads each folder's block. */
+.code-scope { font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }
+
+/* References: the file's path heads the block, then one row per broken reference. */
+.reference-head a,
+.reference-head span.path {
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.reference-head .dir { color: var(--muted); }
+.reference-head .file { font-weight: 600; }
+.reference-head a:hover .file,
+.reference-head a:focus-visible .file { color: var(--accent); }
+
+.reference-list {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.reference-list > li + li { margin-top: 6px; }
+
+.reference-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+}
+
+.reference-line {
+    min-width: 56px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.reference-text {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+}
+
+.reference-broken {
+    margin: 2px 0 0 66px;   /* under the reference: past its line number (56px) and the gap */
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.reference-broken strong { color: var(--text); font-weight: 600; }
+
+.reference-all { margin-top: 8px; }
+.reference-all .reference-list > li + li { margin-top: 2px; }
+
+.mirror-folder { font-family: var(--font-mono); font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }
+
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.status-badge[title] { cursor: help; }
+
+.status-icon { width: 16px; height: 16px; flex: none; }
+.status-icon .status-mark { fill: none; stroke: #ffffff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.status-icon.good .status-fill,
+.status-icon.identical .status-fill { fill: var(--status-good); }
+.status-icon.warning .status-fill { fill: var(--status-warning); }
+.status-icon.warning .status-mark { stroke: #0b0b0b; }   /* dark ink on yellow */
+.status-icon.serious .status-fill { fill: var(--status-serious); }
+.status-icon.linked .status-line { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
+
+.mirror-files {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.mirror-files li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 12px;
+}
+
+.mirror-files li a,
+.mirror-files li span.path {
+    padding: 3px 0;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    text-decoration: none;
+}
+
+.mirror-files .dir { color: var(--muted); }
+.mirror-files .file { font-weight: 600; }
+.mirror-files li a:hover .file,
+.mirror-files li a:focus-visible .file { color: var(--accent); }
+
+.mirror-detail { color: var(--muted); font-size: 0.8rem; }
+
+.mirror-group .analytics-note { margin-top: 4px; font-size: 0.8rem; }
 
 /* Type filters above everything they scope (typeFilter in scripts.js). */
 .type-filter {
@@ -1027,4 +1411,193 @@ button:disabled { opacity: 0.55; cursor: default; }
     font-size: 0.68rem;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+
+/* Narrow screens: the bar gets the whole width under its type and date. */
+@media (max-width: 640px) {
+    .timeline-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+    .timeline-row .timeline-track { grid-column: 1 / -1; }
+    .timeline-axis > span:not(.timeline-track) { display: none; }
+}
+
+/* Waiting: a robot walking from file to file with a magnifying glass (waitingAgent in scripts.js).
+   One 8 s walk: in from the left, a stop at each file, out on the right, a pause off screen.
+   Each quarter (2 s) is a walk of 1.12 s then a stop of 0.88 s; the legs, the bounce, the bend
+   and the glass repeat every 2 s, so the robot walks, then bends over the file to look at it
+   through the glass, then straightens up. */
+.waiting {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.waiting.small {
+    padding: 8px 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.waiting-text {
+    margin: 0;
+}
+
+.waiting-agent {
+    flex: none;
+    width: 160px;
+    height: 64px;
+    overflow: hidden;
+}
+
+.waiting.small .waiting-agent {
+    width: 128px;
+    height: 51px;
+}
+
+.waiting-ground {
+    stroke: var(--border);
+    stroke-width: 1;
+}
+
+.waiting-card {
+    fill: var(--surface);
+    stroke: var(--border);
+    stroke-width: 1.5;
+}
+
+.waiting-line {
+    fill: var(--muted);
+    opacity: 0.45;
+}
+
+.waiting-stroke {
+    stroke: var(--accent-strong);
+    stroke-width: 2;
+    stroke-linecap: round;
+}
+
+.waiting-face {
+    fill: var(--surface);
+    stroke: var(--accent);
+    stroke-width: 2;
+}
+
+.waiting-eye,
+.waiting-antenna {
+    fill: var(--accent-strong);
+}
+
+.waiting-glass {
+    fill: var(--accent-soft);
+    fill-opacity: 0.6;
+    stroke: var(--accent);
+    stroke-width: 2.5;
+}
+
+.waiting-walker {
+    animation: waiting-walk 8s linear infinite;
+}
+
+.waiting-robot {
+    animation: waiting-bounce 2s linear infinite;
+}
+
+.waiting-leg {
+    transform-box: fill-box;
+    transform-origin: 50% 0%;
+}
+
+.waiting-leg.leg-back {
+    animation: waiting-step-back 2s linear infinite;
+}
+
+.waiting-leg.leg-front {
+    animation: waiting-step-front 2s linear infinite;
+}
+
+/* Around the hips (8.5, 47), in the robot's own coordinates. */
+.waiting-upper {
+    transform-box: view-box;
+    transform-origin: 8.5px 47px;
+    animation: waiting-bend 2s ease-in-out infinite;
+}
+
+/* Around the shoulder. */
+.waiting-arm {
+    transform-box: fill-box;
+    transform-origin: 0% 90%;
+    animation: waiting-look 2s ease-in-out infinite;
+}
+
+.waiting-eye {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: waiting-blink 3.2s infinite;
+}
+
+/* The files light up during the stops: 14-25 %, 39-50 % and 64-75 % of the walk. */
+.waiting-file .waiting-card {
+    animation: waiting-scan 8s linear infinite;
+}
+
+.waiting-file.file-1 .waiting-card { animation-delay: -6s; }
+.waiting-file.file-2 .waiting-card { animation-delay: -4s; }
+
+/* Moves the robot so its glass is over each file center (41, 86, 131) during a stop. */
+@keyframes waiting-walk {
+    0%        { transform: translateX(-30px); }
+    14%, 25%  { transform: translateX(17px); }
+    39%, 50%  { transform: translateX(62px); }
+    64%, 75%  { transform: translateX(107px); }
+    89%, 100% { transform: translateX(165px); }
+}
+
+@keyframes waiting-bounce {
+    0%, 14%, 28%, 42%, 56%, 100% { transform: translateY(0); }
+    7%, 21%, 35%, 49%            { transform: translateY(-1.5px); }
+}
+
+@keyframes waiting-step-back {
+    0%, 56%, 100% { transform: rotate(0deg); }
+    7%, 35%       { transform: rotate(22deg); }
+    21%, 49%      { transform: rotate(-22deg); }
+}
+
+@keyframes waiting-step-front {
+    0%, 56%, 100% { transform: rotate(0deg); }
+    7%, 35%       { transform: rotate(-22deg); }
+    21%, 49%      { transform: rotate(22deg); }
+}
+
+/* Upright while walking; bent over the file during a stop, then straight again. */
+@keyframes waiting-bend {
+    0%, 56%, 100% { transform: rotate(0deg); }
+    66%, 88%      { transform: rotate(32deg); }
+}
+
+/* During a stop the glass is raised in front of the face, and moved a little. */
+@keyframes waiting-look {
+    0%, 56%, 100% { transform: rotate(0deg); }
+    66%, 86%      { transform: rotate(-36deg); }
+    74%           { transform: rotate(-31deg); }
+    80%           { transform: rotate(-40deg); }
+}
+
+@keyframes waiting-blink {
+    0%, 92%, 100% { transform: scaleY(1); }
+    96%           { transform: scaleY(0.15); }
+}
+
+@keyframes waiting-scan {
+    0%, 15%, 26%, 100% { fill: var(--surface); }
+    18%, 23%           { fill: var(--accent-soft); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .waiting-agent * {
+        animation: none !important;
+    }
+
+    .waiting-walker {
+        transform: translateX(17px);
+    }
 }
