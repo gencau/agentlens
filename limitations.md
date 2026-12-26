@@ -37,6 +37,7 @@ How much code changed in the folder a configuration file applies to, after that 
 - **Counts are commits, not size.** A one-line fix and a rewrite each count as one commit.
 - **Same-second commits.** A commit made in the same second as the configuration change is treated as part of it and not counted.
 - **Per request:** at most 200 commits have their file lists fetched. When more are needed, the result is incomplete and a reload continues where it stopped. Commits whose file lists are not needed (most of them) are counted without fetching. Then the number of distinct source files is unknown and shown as such.
+- **Parallel requests.** Commit file lists are fetched 3 at a time, although GitHub advises sending requests one at a time. If GitHub's secondary rate limit is hit, the request stops and keeps what it has, and the other tabs may also be refused for a minute or more.
 - **Busy folders.** A folder's commits are also capped at 500. If they don't reach back to the configuration file's last change, only the newest are counted.
 - **Large commits.** GitHub lists at most 300 files for one commit, so source files beyond that are not seen.
 
@@ -95,6 +96,7 @@ Context files in one folder that give different agents the same instructions, an
 | Paths per GraphQL history query | 15 | `PATHS_PER_QUERY`, `github/request.cpp` |
 | Commit file lists per code evolution request | 200 | `MAX_COMMIT_DETAILS`, `core/code_evolution_handler.cpp` |
 | Non-source files per folder for the GraphQL shortcut | 300 | `MAX_NON_SOURCE_PATHS`, `core/code_evolution_handler.cpp` |
+| Commit file lists fetched at once | 3 | `GITHUB_WORKERS`, `core/code_evolution_handler.cpp` |
 | History paths per references request | 400 | `MAX_HISTORY_PATHS`, `core/references_handler.cpp` |
 | Rename checks per references request | 100 | `MAX_RENAME_REQUESTS`, `core/references_handler.cpp` |
 | Largest file read for references | 256 KiB | `MAX_REFERENCE_FILE_SIZE`, `core/references_handler.cpp` |

@@ -17,6 +17,9 @@ let suggestTimer = null;
 let suggestRequest = null;      // AbortController of the request in flight
 
 input.addEventListener("input", () => {
+    // Typing again shows the suggestions that an analysis hid (see the submit handler).
+    if (!input.hasAttribute("list")) input.setAttribute("list", suggestions.id);
+
     const text = input.value.trim();
     const slash = text.indexOf("/");
     const owner = slash > 0 ? text.slice(0, slash) : "";
@@ -116,6 +119,10 @@ form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (button.disabled) return;  // an analysis is already running
     const repo = input.value.trim();
+
+    // A suggestion list still loading keeps loading, but it must not pop open over the
+    // results: the field is unlinked from it until the user types again.
+    input.removeAttribute("list");
 
     button.disabled = true;
     results.replaceChildren(waiting("Analyzing " + repo + "… A large repository can take a while the first time.", false));
@@ -248,6 +255,13 @@ function showResults(data) {
     const files = data.files || [];
     const groups = groupByType(files);
     const analytics = isObject(data.analytics) ? data.analytics : {};
+
+    // Each analysis starts with both cards closed and on their first tab. Reset before the
+    // summary is built, since its buttons show maintenanceOpen and analyticsOpen.
+    analyticsOpen = false;
+    maintenanceOpen = false;
+    maintenanceTab = 0;
+    analyticsTab = 0;
     const children = [buildSummary(data, files)];
 
     if (data.complete === false) {
@@ -257,7 +271,6 @@ function showResults(data) {
     }
 
     children.push(buildAnalytics(analytics, files, groups, data.repository, data.branch));
-    maintenanceOpen = false;   // it fetches when opened, so each analysis starts closed
     children.push(buildMaintenance(data.repository, files));
 
     if (files.length === 0) {
@@ -565,7 +578,7 @@ function getCommits(repo) {
 
 let maintenanceOpen = false;
 let maintenanceTab = 0;           // 0: Commits, 1: Context file co-evolution, 2: Code co-evolution,
-                                  // 3: References; kept between openings
+                                  // 3: References; kept between openings, back to 0 for each analysis
 let maintenanceRequest = 0;       // id of the latest request; older replies are ignored
 let maintenanceTypes = new Map(); // path -> type, from the latest analysis
 let maintenanceFiles = new Map(); // path -> file (with its GitHub link), from the latest analysis
@@ -1773,9 +1786,9 @@ function svgElement(tag, attributes, text) {
 // Only the keys above are read, so extra keys in these objects are ignored.
 // The distribution charts are drawn from data.files (each file's size and path).
 
-let analyticsOpen = false;   // once opened, stays open for the next analyses
+let analyticsOpen = false;   // closed again for each analysis
 
-let analyticsTab = 0;         // 0: Overview, 1: Timeline, 2: Topics; kept for the next analyses
+let analyticsTab = 0;         // 0: Overview, 1: Timeline, 2: Topics; back to 0 for each analysis
 
 function setAnalyticsOpen(open) {
     analyticsOpen = open;
@@ -1820,7 +1833,6 @@ function buildAnalytics(analytics, files, groups, repo, branch) {
         analyticsTab = i;
         loadAnalyticsTab(i);
     }));
-    if (analyticsOpen) loadAnalyticsTab(analyticsTab);   // still open from the last analysis
     return card;
 }
 

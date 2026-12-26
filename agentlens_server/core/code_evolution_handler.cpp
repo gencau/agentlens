@@ -12,6 +12,10 @@
 #include <map>
 #include <set>
 #include <vector>
+#include <thread>
+#include <atomic>
+#include <mutex>
+#include <functional>
 
 using nlohmann::json;
 
@@ -28,7 +32,61 @@ namespace
     // Version of code.json; raise it when the results change.
     constexpr int CODE_EVOLUTION_VERSION = 3;
 
-    // The paths of a commit's files.
+    // Multi-threaded fetch settings
+    constexpr int GITHUB_WORKERS = 3;
+
+    // GitHub's answers about each folder, kept between code evolution requests at one commit.
+    const std::filesystem::path CODE_FOLDERS_FILENAME = "code-folders.json";
+
+    // What GitHub answered about one folder at one commit. Only final answers are kept.
+    struct FolderAnswers
+    {
+        std::string since;                                   // the answers are for commits after this date
+        std::optional<FileCommits> commits;                  // the folder's commits, complete or truncated
+        std::optional<std::set<std::string>> touchedOthers;  // the commits that changed its non-source files
+    };
+
+    // Intermediate info gathered about a folder's history.
+    // Used by multi-threaded fetching.
+    struct FolderWork
+    {
+        std::filesystem::path folder;
+        std::vector<size_t> indices;            // its scopes
+        std::string since;
+        FileCommits commits;
+        std::set<std::string> touchedOthers;
+        bool othersKnown = false;
+        std::vector<GitHubCommit> undecided;
+        std::set<std::string> codeWithoutFiles;
+        int skippedAtLimit = 0;
+        // the following are used for logging
+        std::string folderCommitsTime;
+        std::string cacheTime;
+        std::string touchingTime;
+        int fromCache = 0;
+        int othersCount = 0;
+        int notFullyAnsweredCount = 0;
+    };
+
+    struct CommitFilesWork
+    {
+        // Inputs: only read when threads run
+        const std::string* pRepoName = nullptr;
+        JsonSnapshotStore* pStore = nullptr;
+        std::vector<std::string> shas;
+
+        // Results, written by each thread in their assigned slots
+        std::vector<std::vector<std::string>> files; // the paths shas[i] changed
+        std::vector<char> fetched; // 1 once files[i] is set
+
+        // Shared and written by each thread
+        std::atomic<size_t> next{0}; // next commit to pick
+        std::atomic<bool> failed {false}; // if failed, stop work
+        std::mutex errorMutex; // error guard
+        std::string error;
+    };
+
+        // The paths of a commit's files.
     std::vector<std::string> filenames(const std::vector<FileChange>& changes)
     {
         std::vector<std::string> paths;
@@ -44,17 +102,6 @@ namespace
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
         return std::to_string(ms) + " ms";
     }
-
-    // GitHub's answers about each folder, kept between code evolution requests at one commit.
-    const std::filesystem::path CODE_FOLDERS_FILENAME = "code-folders.json";
-
-    // What GitHub answered about one folder at one commit. Only final answers are kept.
-    struct FolderAnswers
-    {
-        std::string since;                                   // the answers are for commits after this date
-        std::optional<FileCommits> commits;                  // the folder's commits, complete or truncated
-        std::optional<std::set<std::string>> touchedOthers;  // the commits that changed its non-source files
-    };
 
     // The folder answers saved for this commit, by folder: empty if none were saved or they
     // were saved with another CODE_EVOLUTION_VERSION.
@@ -112,6 +159,43 @@ namespace
         if (const std::error_code ec = store.saveJson(repoName, sha, CODE_FOLDERS_FILENAME, toSave))
             logLine("could not save the folder answers of " + repoName + ": " + ec.message());
     }
+
+    void fetchCommitFilesWorker(CommitFilesWork& work)
+    {
+        while(!work.failed)
+        {
+            // returns the old value and adds one (thread safe)
+            const size_t i = work.next.fetch_add(1);
+            if (i >= work.shas.size())
+                break; // we're done here
+
+            int requests = 0; // for this thread only
+            auto[response, changes] = getCommitFilesCached(*work.pRepoName, work.shas[i],
+                                                           *work.pStore, requests);
+            if (!response.ok())
+            {
+                work.failed = true;
+                std::lock_guard<std::mutex> lock(work.errorMutex);
+                if (work.error.empty())
+                    work.error = response.error;
+                break;
+            }
+            work.files[i] = filenames(changes);
+            work.fetched[i] = 1;
+        }
+    }
+
+    void fetchCommitFilesInParallel(CommitFilesWork& work)
+    {
+        work.files.resize(work.shas.size());
+        work.fetched.assign(work.shas.size(), 0);
+
+        std::vector<std::thread> threads;
+        for (int t = 0; t < GITHUB_WORKERS; ++t)
+            threads.push_back(std::thread(fetchCommitFilesWorker, std::ref(work)));
+        for (std::thread& thread: threads)
+            thread.join();
+    }
 } // namespace
 
 ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& sha)
@@ -131,16 +215,17 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
     const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point stepStart = started;
 
-    // When each config file last changed comes from its history.
+    // When each config file last changed comes from its history (cached).
     CommitCollection commits;
     if (auto error = updateCommits(repoName, metadata, *repoSnap, commits))
         return *error;
+    // find code scopes against cached commits first
     std::vector<CodeScope> found = findCodeScopes(repoSnap->getConfigFiles(), commits);
     logLine("code evolution of " + repoName + ": config file histories in " + elapsed(stepStart));
     stepStart = std::chrono::steady_clock::now();
 
-    // Leave out the files applying to a folder without a single source file. This needs
-    // the whole tree: if it can't be fetched, or GitHub cut it off, every file is kept.
+    // Leave out the files applying to a folder with no sources. This needs
+    // the whole tree: if it can't be fetched, or was cut off, keep everything instead.
     std::vector<CodeScope> scopes;
     json noSource = json::array();
     std::vector<std::string> repoFiles;
@@ -182,17 +267,25 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
         scopesByFolder[scopes[i].folder].push_back(i);
 
     // For each folder: the commits to it since then. A commit counts if it changed a source
-    // file there. Commits known not to touch the folder's docs, lockfiles or config files
-    // count without their files; the others have their files fetched (or read from the cache).
-    // GitHub's final answers about each folder are kept between requests (folderAnswers).
+    // file there. Commits that changed none of the folder's docs, lockfiles or config files
+    // must have changed source files, so they count without fetching their files. The others
+    // have their files fetched (or read from the cache) and count if one is a source file.
+
+    // This is cached data again
     std::map<std::string, FolderAnswers> folderAnswers = loadFolderAnswers(store, repoName, metadata.commitSha);
     bool answersChanged = false;
     CommitFiles filesBySha;
     int detailRequests = 0;
     bool failed = false;     // GitHub stopped answering: keep what we have, don't ask again
     bool retryLater = false; // something was left for the next request (see the save below)
+
+    // Go through the existing history and fetch what we have
+    std::vector<FolderWork> folderSavedInfo;
     for (const auto& [folder, indices] : scopesByFolder)
     {
+        FolderWork thisFolder;
+        thisFolder.indices = indices;
+        thisFolder.folder = folder;
         if (failed)
         {
             for (size_t i : indices)
@@ -239,15 +332,29 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
                 answersChanged = true;
             }
         }
+        thisFolder.since = saved.since;
+        thisFolder.commits = folderCommits;
+        if (saved.touchedOthers)
+        {
+            thisFolder.touchedOthers = *saved.touchedOthers;
+            thisFolder.othersKnown = true;
+        }
+        thisFolder.folderCommitsTime = folderCommitsTime;
 
-        // The commits after since whose files are still unknown. Files fetched before come
-        // from the cache.
+        folderSavedInfo.push_back(thisFolder);
+    }
+
+    for (auto& folder : folderSavedInfo)
+    {
+        // Sorts the commits made since the config change. Those whose files were fetched before
+        // (for another folder, or by an earlier request) get them into filesBySha; the others go
+        // into undecided, to be decided below.
         const std::chrono::steady_clock::time_point cacheStart = std::chrono::steady_clock::now();
         int fromCache = 0;   // for the log
-        std::vector<GitHubCommit> undecided;
-        for (const GitHubCommit& commit : folderCommits.commits)
+        const FileCommits& commits = folder.commits;
+        for (const GitHubCommit& commit : commits.commits)
         {
-            if (commit.date <= since || filesBySha.count(commit.sha) > 0)
+            if (commit.date <= folder.since || filesBySha.count(commit.sha) > 0)
                 continue;
             if (auto cached = loadCachedCommitFiles(repoName, commit.sha, store))
             {
@@ -255,7 +362,7 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
                 ++fromCache;
                 continue;
             }
-            undecided.push_back(commit);
+            folder.undecided.push_back(commit);
         }
         const std::string cacheTime = elapsed(cacheStart);
 
@@ -267,17 +374,17 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
         size_t othersCount = 0;            // for the log
         size_t notFullyAnsweredCount = 0;
         std::string touchingTime = "-";
-        if (undecided.empty())
+        if (folder.undecided.empty())
             touchingTime = "not needed";
-        else if (saved.touchedOthers)
+        else if (folder.othersKnown)
         {
-            touchedOthers = *saved.touchedOthers;
+            touchedOthers = folder.touchedOthers;
             othersKnown = true;
             touchingTime = "saved";
         }
         else if (haveTree)
         {
-            const std::vector<std::string> others = nonSourceFiles(folder, repoFiles);
+            const std::vector<std::string> others = nonSourceFiles(folder.folder, repoFiles);
             othersCount = others.size();
             const std::chrono::steady_clock::time_point touchingStart = std::chrono::steady_clock::now();
             if (others.empty())
@@ -285,7 +392,7 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
             else if (others.size() <= MAX_NON_SOURCE_PATHS)
             {
                 auto [othersResponse, shas, notFullyAnswered] = getCommitsTouching(repoName, metadata.commitSha,
-                                                                                   others, since);
+                                                                                   others, folder.since);
                 othersKnown = othersResponse.ok();
                 touchedOthers = shas;
                 notFullyAnsweredCount = notFullyAnswered.size();
@@ -295,75 +402,107 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
                 {
                     if (!othersKnown)
                         break;
-                    auto [pathResponse, pathCommits] = getFolderCommitsSince(repoName, metadata.commitSha, path, since);
+                    auto [pathResponse, pathCommits] = getFolderCommitsSince(repoName, metadata.commitSha, path, folder.since);
                     othersKnown = pathResponse.ok() && pathCommits.isComplete();
                     for (const GitHubCommit& commit : pathCommits.commits)
                         touchedOthers.insert(commit.sha);
                 }
                 if (!othersKnown)
-                    logLine("fetching every commit's files for '" + folder.string() + "' of " + repoName +
+                    logLine("fetching every commit's files for '" + folder.folder.string() + "' of " + repoName +
                             ": could not tell which commits changed its docs");
                 touchingTime = elapsed(touchingStart);
             }
             // A full answer is final for this commit.
             if (othersKnown)
             {
-                saved.touchedOthers = touchedOthers;
+                folder.touchedOthers = touchedOthers;
+                folderAnswers[folder.folder.string()].touchedOthers = touchedOthers;
                 answersChanged = true;
             }
         }
+        folder.othersKnown = othersKnown;
+        folder.cacheTime = cacheTime;
+        folder.fromCache = fromCache;
+        folder.touchingTime = touchingTime;
+        folder.othersCount = othersCount;
+        folder.notFullyAnsweredCount = notFullyAnsweredCount;
+    }
 
-        // The undecided commits: a code change if they didn't touch the non-source files,
-        // otherwise their files are fetched.
-        const std::chrono::steady_clock::time_point detailsStart = std::chrono::steady_clock::now();
-        const int requestsBefore = detailRequests;
-        int skippedAtLimit = 0;   // for the log
-        std::set<std::string> codeWithoutFiles;
-        for (const GitHubCommit& commit : undecided)
+    // Complete commit fetching
+    // The undecided commits: a code change if they didn't touch the non-source files,
+    // otherwise their files are fetched.
+    std::vector<std::string> toFetch;
+    std::set<std::string> inToFetch; // same shas, to find dupes
+
+    for (FolderWork& folder : folderSavedInfo)
+    {     
+        for (const GitHubCommit& commit : folder.undecided)
         {
+            if (failed)
+                break;
             // Changed only source files here: a code change, no need for its files.
-            if (othersKnown && touchedOthers.count(commit.sha) == 0)
+            if (folder.othersKnown && folder.touchedOthers.count(commit.sha) == 0)
             {
-                codeWithoutFiles.insert(commit.sha);
+                folder.codeWithoutFiles.insert(commit.sha);
                 continue;
             }
+            if (inToFetch.count(commit.sha) > 0)
+                continue;
 
-            if (detailRequests >= MAX_COMMIT_DETAILS)
+            if (static_cast<int>(toFetch.size()) >= MAX_COMMIT_DETAILS)
             {
                 retryLater = true;   // countCodeChanges marks the files incomplete
-                ++skippedAtLimit;
+                ++folder.skippedAtLimit;
                 continue;
             }
-            auto [filesResponse, files] = getCommitFilesCached(repoName, commit.sha, store, detailRequests);
-            if (!filesResponse.ok())
-            {
-                logLine("stopped fetching commit files of " + repoName + " at " + commit.sha + ": " +
-                        filesResponse.error);
-                failed = true;
-                break;
-            }
-            filesBySha[commit.sha] = filenames(files);
+            toFetch.push_back(commit.sha);
+            inToFetch.insert(commit.sha);
         }
-        if (folderCommits.status == FetchStatus::Interrupted)
-            retryLater = true;   // a page failed: the next request may get it
-        const std::string detailsTime = elapsed(detailsStart);
 
-        for (size_t i : indices)
-            countCodeChanges(scopes[i], folderCommits, filesBySha, codeWithoutFiles);
-        logLine("code evolution of '" + folder.string() + "' in " + repoName + ": " +
-                std::to_string(indices.size()) + " config files, " + std::to_string(codeWithoutFiles.size()) +
-                " commits counted without their files");
-        logLine("  timings of '" + folder.string() + "': " +
-                "folder commits " + folderCommitsTime + " (" + std::to_string(folderCommits.commits.size()) +
-                " commits, " + std::string(toString(folderCommits.status)) + "); " +
-                "cache " + cacheTime + " (" + std::to_string(fromCache) + " commits); " +
-                "touching query " + touchingTime + " (" + std::to_string(othersCount) + " paths, " +
-                std::to_string(notFullyAnsweredCount) + " not fully answered); " +
-                "commit files " + detailsTime + " (" + std::to_string(detailRequests - requestsBefore) +
-                " fetched, " + std::to_string(skippedAtLimit) + " left for later)");
+        if (folder.commits.status == FetchStatus::Interrupted)
+            retryLater = true;   // a page failed: the next request may get it
+    }
+
+    //const std::chrono::steady_clock::time_point fetchStart = std::chrono::steady_clock::now();
+    if (!failed && !toFetch.empty())
+    {
+        CommitFilesWork work;
+        work.pRepoName = &repoName;
+        work.pStore = &store;
+        work.shas = toFetch;   // from the collect step
+        fetchCommitFilesInParallel(work);
+        for (size_t i = 0; i < work.shas.size(); ++i)
+        {
+            if (work.fetched[i])
+            {
+                filesBySha[work.shas[i]] = std::move(work.files[i]);
+                ++detailRequests;
+            }
+        }
+        if (work.failed)
+        {
+            logLine("stopped fetching commit files of " + repoName + ": " + work.error);
+            failed = true;
+        }
     }
     logLine("code evolution of " + repoName + ": " + std::to_string(scopesByFolder.size()) +
             " folders, " + std::to_string(detailRequests) + " commit file requests, total " + elapsed(started));
+
+    for (FolderWork& folder : folderSavedInfo)
+    {
+        for (size_t i : folder.indices)
+            countCodeChanges(scopes[i], folder.commits, filesBySha, folder.codeWithoutFiles);
+        logLine("code evolution of '" + folder.folder.string() + "' in " + repoName + ": " +
+                std::to_string(folder.indices.size()) + " config files, " + std::to_string(folder.codeWithoutFiles.size()) +
+                " commits counted without their files");
+        logLine("  timings of '" + folder.folder.string() + "': " +
+                "folder commits " + folder.folderCommitsTime + " (" + std::to_string(folder.commits.commits.size()) +
+                " commits, " + std::string(toString(folder.commits.status)) + "); " +
+                "cache " + folder.cacheTime + " (" + std::to_string(folder.fromCache) + " commits); " +
+                "touching query " + folder.touchingTime + " (" + std::to_string(folder.othersCount) + " paths, " +
+                std::to_string(folder.notFullyAnsweredCount) + " not fully answered); " +
+                std::to_string(folder.skippedAtLimit) + " left for later");
+    }
 
     json reply;
     reply["version"] = CODE_EVOLUTION_VERSION;
