@@ -1,6 +1,6 @@
 # topics (topics.h, topics.cpp)
 
-Classifies what a context file (CLAUDE.md, AGENTS.md, copilot-instructions.md, ...) talks about by reading its Markdown headings and matching their words against per-topic word lists. The results feed the Topics tab in Analytics; `core/endpoints.cpp` caches them under `TOPICS_VERSION`, so a change to the rules or to the output should raise that version.
+Classifies what a context file (CLAUDE.md, AGENTS.md, copilot-instructions.md, ...) talks about by reading its Markdown headings and matching their words against per-topic word lists. The results feed the Topics tab in Analytics; `core/topics_handler.cpp` caches them under `TOPICS_VERSION`, so a change to the rules or to the output should raise that version.
 
 ## Design
 
@@ -24,4 +24,4 @@ Classifies what a context file (CLAUDE.md, AGENTS.md, copilot-instructions.md, .
 ## Gotchas
 
 - The word lists in `topicRules()` are joined into one regex per rule by `anyOf`, wrapped in `\b(...)\b`. Each list entry must be a whole-word alternative written in cleaned form (lower case, no punctuation, "&" already turned into "and"), e.g. "dos and don ts".
-- Changing a word list changes the output for existing repositories: raise `TOPICS_VERSION` in `core/endpoints.cpp` so cached results are recomputed. The scores in the methods write-up are for the current lists.
+- Changing a word list changes the output for existing repositories: raise `TOPICS_VERSION` in `core/topics_handler.cpp` so cached results are recomputed. The scores in the methods write-up are for the current lists.

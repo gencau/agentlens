@@ -1,38 +1,15 @@
 #pragma once
 
-#include <string>
+// Every request handler, for main.cpp. Each topic has its own module:
+//   repo_handlers           /api/health, /api/repos, /api/analyze
+//   commits_handler         /api/getcommits
+//   code_evolution_handler  /api/codeevolution
+//   references_handler      /api/references
+//   topics_handler          /api/topics
+// What they share (replies, snapshot loading, saved results) is in handler_common.
 
-struct ApiResponse
-{
-    int status = 200;
-    std::string body;
-    std::string contentType = "application/json";
-};
-
-extern ApiResponse errorResponse(int status, const std::string &message);
-
-// GET /api/health
-extern ApiResponse handleHealth();
-
-// GET /api/repos?owner=...
-extern ApiResponse handleRepos(const std::string &owner);
-
-// GET /api/analyze?repo=owner/repo
-extern ApiResponse handleAnalyze(const std::string &repoName);
-
-// GET /api/getcommits?repo=owner/repo[&sha=<commit>]
-// sha: the commit the page analyzed (from /api/analyze); without it, the branch head.
-extern ApiResponse handleGetCommits(const std::string& repoName, const std::string& sha);
-
-// GET /api/codeevolution?repo=owner/repo[&sha=<commit>]
-// sha: the commit the page analyzed (from /api/analyze); without it, the branch head.
-extern ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& sha);
-
-// GET /api/references?repo=owner/repo[&sha=<commit>]
-// sha: the commit the page analyzed (from /api/analyze); without it, the branch head.
-extern ApiResponse handleReferences(const std::string& repoName, const std::string& sha);
-
-// GET /api/topics?repo=owner/repo[&sha=<commit>]
-// What the context files talk about, from their headings (see analytics/topics.h).
-// sha: the commit the page analyzed (from /api/analyze); without it, the branch head.
-extern ApiResponse handleTopics(const std::string& repoName, const std::string& sha);
+#include "repo_handlers.h"
+#include "commits_handler.h"
+#include "code_evolution_handler.h"
+#include "references_handler.h"
+#include "topics_handler.h"

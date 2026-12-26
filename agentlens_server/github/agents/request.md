@@ -1,12 +1,12 @@
 # request (request.h, request.cpp)
 
-All calls to GitHub's REST and GraphQL APIs: repository metadata, branch head, tree, blobs, an owner's repos, commit histories, the files of a commit, comparisons between commits, and batched history queries. Each function returns a `GitHubResponse` (status, error message, parsed body) plus its result, and never throws. Callers are mostly in `core/endpoints.cpp` and `core/analyze.cpp`.
+All calls to GitHub's REST and GraphQL APIs: repository metadata, branch head, tree, blobs, an owner's repos, commit histories, the files of a commit, comparisons between commits, and batched history queries. Each function returns a `GitHubResponse` (status, error message, parsed body) plus its result, and never throws. Callers are mostly the request handlers in `core/` and `core/analyze.cpp`.
 
 ## Design
 
 ### Client setup and errors
 
-- `initGitHubClient` builds a fresh httplib client per call, with `User-Agent: agentlens` and `Accept: application/vnd.github+json`, 5 s connect and 10 s read timeouts.
+- `githubClient` gives each thread one httplib client, set up once by `initGitHubClient` (`User-Agent: agentlens`, `Accept: application/vnd.github+json`, 5 s connect and 10 s read timeouts) with keep-alive on. Until December 2026 every call built a fresh client, so every request paid a new TCP and TLS handshake: about 0.4 s per request even for an empty answer, measured on PostHog's code evolution (82 folders, about 160 requests before the commit files). The client is per thread because an httplib client can't be used by two threads at once, and the server runs handlers on a thread pool. httplib checks a kept-alive socket before reusing it and retries once if GitHub closed it.
 - It follows redirects because renamed repositories answer with a 301 to the new name.
 - The token comes from the `GITHUB_TOKEN` environment variable (`pToken`) and is sent as a bearer token only when set and non-empty.
 - `isStatusOk` maps a transport failure to 502, and reports a rate limit (403 or 429 with `x-ratelimit-remaining: 0`) with its own message so the user sees why. `isResponseValid` also requires a JSON body; invalid JSON becomes 502.
@@ -27,7 +27,7 @@ All calls to GitHub's REST and GraphQL APIs: repository metadata, branch head, t
 
 ### What `getChangedFiles` is for
 
-It only answers when `status == "ahead"`, i.e. head is base plus new commits. In that case a file not in the list has the same history at both commits, which lets `reuseEarlierHistories` in `core/endpoints.cpp` copy commit histories from an earlier snapshot instead of fetching them again. If head isn't ahead (the branch was rewritten, or the commits diverge) the answer is nullopt. Renamed files are added under both their old and new names, since either path's history changed.
+It only answers when `status == "ahead"`, i.e. head is base plus new commits. In that case a file not in the list has the same history at both commits, which lets `reuseEarlierHistories` in `core/commits_handler.cpp` copy commit histories from an earlier snapshot instead of fetching them again. If head isn't ahead (the branch was rewritten, or the commits diverge) the answer is nullopt. Renamed files are added under both their old and new names, since either path's history changed.
 
 ### GraphQL history queries (`getLastCommits`, `getCommitsTouching`)
 

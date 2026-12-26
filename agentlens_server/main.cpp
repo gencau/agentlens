@@ -60,7 +60,7 @@ int main()
             send(res, errorResponse(500, "internal server error"));
         });
 
-    // Endpoints: check the request parameters here, the work is done in endpoints.cpp.
+    // Endpoints: check the request parameters here, the work is done in the core/*_handler(s).cpp files.
     svr.Get("/api/health", [](const Request &, Response &res) { send(res, handleHealth()); });
 
     svr.Get("/api/repos",

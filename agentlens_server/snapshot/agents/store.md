@@ -1,6 +1,6 @@
 # store (store.h, store.cpp)
 
-The on-disk cache of analysed repositories. `SnapshotStore` is the interface; `JsonSnapshotStore` saves each snapshot (config files and commit histories at one commit sha) as JSON files under a root folder, plus data shared by every snapshot of a repo. `core/endpoints.cpp` and `core/analyze.cpp` load from it before asking GitHub, and save what they fetched.
+The on-disk cache of analysed repositories. `SnapshotStore` is the interface; `JsonSnapshotStore` saves each snapshot (config files and commit histories at one commit sha) as JSON files under a root folder, plus data shared by every snapshot of a repo. The request handlers in `core/` and `core/analyze.cpp` load from it before asking GitHub, and save what they fetched.
 
 ## Design
 
@@ -29,7 +29,7 @@ The default root is `/tmp/agentlens`; tests pass a temp folder to the constructo
 
 ### File versioning
 
-- `configs.json` holds `classification_version` = `CLASSIFICATION_VERSION` (in `agentlens_core/agent_configs/config_types.h`). `isClassifiedByCurrentRules` compares it; snapshots saved before the field existed count as version 1. When it differs, `core/endpoints.cpp` drops the cached snapshot and fetches and classifies the tree again. Bump `CLASSIFICATION_VERSION` whenever classification rules change.
+- `configs.json` holds `classification_version` = `CLASSIFICATION_VERSION` (in `agentlens_core/agent_configs/config_types.h`). `isClassifiedByCurrentRules` compares it; snapshots saved before the field existed count as version 1. When it differs, `handleAnalyze` (`core/repo_handlers.cpp`) drops the cached snapshot and fetches and classifies the tree again. Bump `CLASSIFICATION_VERSION` whenever classification rules change.
 - `FileCommits::from_json` handles old `commits.json` files that have `"complete"` but no `"status"`.
 
 ### Atomic writes (`jsonToFile`)
@@ -42,7 +42,7 @@ The default root is `/tmp/agentlens`; tests pass a temp folder to the constructo
 
 ### Reuse of earlier histories (`loadLatestWithCommits`)
 
-- Returns the snapshot of the repo with the newest committer date among those that have `commits.json`, excluding `exceptSha`. A new snapshot starts from its histories instead of fetching every file's history again (`reuseEarlierHistories` in `core/endpoints.cpp`, which uses `getChangedFiles` to decide which ones are still valid).
+- Returns the snapshot of the repo with the newest committer date among those that have `commits.json`, excluding `exceptSha`. A new snapshot starts from its histories instead of fetching every file's history again (`reuseEarlierHistories` in `core/commits_handler.cpp`, which uses `getChangedFiles` to decide which ones are still valid).
 - It walks the repo folder and only reads `configs.json` to compare dates; the commits of the winner are loaded at the end. Folders without `commits.json` are skipped, which also skips `blobs/` and `commit-files/`.
 
 ### Reading

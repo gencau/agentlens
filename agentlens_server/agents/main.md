@@ -1,6 +1,6 @@
 # main (main.cpp)
 
-Starts the HTTPS server on localhost:8080: the `/api/...` routes, which hand the work to the `handle...` functions in `core/endpoints.cpp`, and the web page's files from `AGENTLENS_WEB_DIR`.
+Starts the HTTPS server on localhost:8080: the `/api/...` routes, which hand the work to the `handle...` functions in `core/` (one module per topic, listed in `core/agents/endpoints.md`), and the web page's files from `AGENTLENS_WEB_DIR`.
 
 ## Design
 

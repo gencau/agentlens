@@ -1,6 +1,6 @@
 # analyze (analyze.h, analyze.cpp)
 
-Builds the list of agent configuration files for one commit of a repository: it fetches the Git tree from GitHub, classifies the paths with `classifyConfigs` (agentlens_core), and returns them as a `ConfigFileCollection`. `handleAnalyze` in `endpoints.cpp` calls `getAnalyzedRepo` on a snapshot cache miss and saves the result as a snapshot.
+Builds the list of agent configuration files for one commit of a repository: it fetches the Git tree from GitHub, classifies the paths with `classifyConfigs` (agentlens_core), and returns them as a `ConfigFileCollection`. `handleAnalyze` in `repo_handlers.cpp` calls `getAnalyzedRepo` on a snapshot cache miss and saves the result as a snapshot.
 
 ## Design
 

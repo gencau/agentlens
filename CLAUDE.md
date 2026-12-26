@@ -34,7 +34,7 @@ Nobody else but the humans commit code in here. Agent's code needs to be checked
 ## Rules to keep
 
 - The GitHub token comes only from the `GITHUB_TOKEN` environment variable. Never log it or the Authorization header, and never put it in tracked files.
-- When a change alters a cached result, raise its `*_VERSION` constant in
-  `agentlens_server/core/endpoints.cpp` (see `core/agents/endpoints.md`).
+- When a change alters a cached result, raise its `*_VERSION` constant in its handler,
+  `agentlens_server/core/*_handler.cpp` (see `core/agents/handler_common.md`).
 - After changing the topic word lists, re-run `methods/scripts/topics/run.sh` and update `methods/topics-classifier-evaluation.md`.
 - When a limit changes or a new one is added, update `limitations.md`.

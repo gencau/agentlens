@@ -1,0 +1,23 @@
+# code_evolution_handler (code_evolution_handler.h, code_evolution_handler.cpp)
+
+The handler of `/api/codeevolution`. It fetches each config folder's commits and, when needed, their file lists, and leaves the counting to `analytics/code_evolution` (`findCodeScopes`, `nonSourceFiles`, `countCodeChanges`).
+
+## Design
+
+- Answers "how much code changed in a config file's folder since the config file last changed". The last change comes from the config file's history (`updateCommits`).
+- Config files applying to a folder with no source file at all are left out (`no_source`): there is no code for them to evolve with. Deciding this needs the full tree, which the snapshot doesn't keep, so it comes from `getRepoTree` (saved per commit). If the tree can't be fetched or listed completely, a folder may have code we don't see, so every file is kept.
+- Config files in the same folder share its commits: the folder's commits are fetched once, since the oldest of those files' last changes, and each file counts only the commits after its own (`countCodeChanges`).
+- The main cost-saver: most commits change only source files. So the commits that touched the folder's non-source files (docs, lockfiles, config files) are asked first with GraphQL (`getCommitsTouching`); every other commit is a code change and counts without fetching its files (`codeWithoutFiles`). Only the remaining commits, or all commits when that question can't be asked (no tree, too many non-source files, a failed or incomplete answer), have their files fetched or read from the cache. Cached commit files are used first because they are free and give exact file counts.
+- A non-source file changed more often than one GraphQL answer holds (e.g. a test fixture updated together with the code) comes back in `notFullyAnswered`; its commits are then listed page by page with `getFolderCommitsSince`. That listing leaves out bot commits, which is fine because bot commits never count anyway.
+- **Folder answers kept between requests** (`code-folders.json`, `FolderAnswers`). On a big repository, `MAX_COMMIT_DETAILS` is reached and `code.json` isn't saved, so each reload used to ask again for every folder's commits and GraphQL answer just to fetch the next 200 commits' files (about 200 s on PostHog). Now a folder's commit list (complete or truncated) and its touched-commits answer (when full) are saved per commit and reused when `since` is the same. Only final answers go in, so this doesn't break the "never save a partial result" rule: an interrupted list or a failed GraphQL query is asked again. It is written only when `code.json` isn't (after that, `code.json` answers first) and uses `CODE_EVOLUTION_VERSION`, because which files count as non-source changes the touched set.
+- **The GraphQL query is asked only when needed.** Cached commit files are read first; if no commit is left undecided (no commits after `since`, or all cached), `getCommitsTouching` isn't called. On PostHog that was about 0.4 s for each small folder. It is still asked after `MAX_COMMIT_DETAILS` is reached, because its answer is what lets commits count without fetching their files.
+- **Timing logs** (`elapsed`). Each step's time is logged (config file histories, tree, source check, then per folder: folder commits, cache reads, touching query, commit files; "saved" or "not needed" when a step didn't ask GitHub), with a total at the end. They were added in December 2026 to find out why code evolution is slow before optimizing it. A reply served from `code.json` logs nothing, so a run must be at a commit with no saved `code.json` to show timings.
+- Saving: not saved when a later request would get further: `MAX_COMMIT_DETAILS` reached (the commit files fetched so far are cached, so the next request continues), a failure, or an interrupted history. A folder cut off at GitHub's page limit is saved anyway, because the next request would stop at the same place.
+
+### Version and limits
+
+- `CODE_EVOLUTION_VERSION` (code.json): raise when the rules for what counts as source, docs or a bot change.
+  - 2: commits counted without fetching their files (the `codeWithoutFiles` shortcut).
+  - 3: one entry per config file (instead of per folder).
+- `MAX_NON_SOURCE_PATHS = 300`: the most docs/lockfiles/config files in a folder for which code evolution asks GitHub "which commits touched these". `getCommitsTouching` sends 15 paths per GraphQL query, so 300 is at most 20 queries. Above it, every commit's files are fetched instead.
+- `MAX_COMMIT_DETAILS = 200`: commits whose file lists one code evolution request may fetch (one REST request each; cached ones are free).

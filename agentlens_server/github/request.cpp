@@ -92,9 +92,25 @@ static void initGitHubClient(Client& client)
     client.set_follow_location(true);
     client.set_connection_timeout(5);
     client.set_read_timeout(10);
+    // keep the connection open for the next request
+    client.set_keep_alive(true);
 
     if (pToken && *pToken)
         client.set_bearer_token_auth(pToken);
+}
+
+// The calling thread's GitHub client, set up on first use. One per thread, because a
+// client can't be used by two threads at once.
+static Client& githubClient()
+{
+    static thread_local Client client(GITHUB_API_PREFIX);
+    static thread_local bool ready = false;
+    if (!ready)
+    {
+        initGitHubClient(client);
+        ready = true;
+    }
+    return client;
 }
 
 // GitHub user/org names: letters, digits and single hyphens, max 39 characters.
@@ -121,8 +137,7 @@ tuple<GitHubResponse, optional<GitHubRepos>> getReposForOwner(const std::string&
         return {GitHubResponse::failure(400, "Invalid owner name!"), std::nullopt};
     }
 
-    Client client(GITHUB_API_PREFIX);
-    initGitHubClient(client);
+    Client& client = githubClient();
     repos.m_complete = true;
 
     for (int page = 1; page <= MAX_REPO_PAGES; ++page)
@@ -170,8 +185,7 @@ tuple<GitHubResponse, optional<GitHubRepos>> getReposForOwner(const std::string&
 
 GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo)
 {
-    Client client(GITHUB_API_PREFIX);
-    initGitHubClient(client);
+    Client& client = githubClient();
 
     auto res = client.Get("/repos/" + std::string(repo_string));
     GitHubResponse response;
@@ -193,8 +207,7 @@ GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo)
 
 GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata)
 {
-    Client client(GITHUB_API_PREFIX);
-    initGitHubClient(client);
+    Client& client = githubClient();
 
     auto res = client.Get("/repos/" + std::string(repo_string) + "/branches/" + std::string(defaultBranch));
 
@@ -298,8 +311,7 @@ static bool listTreeInParts(Client& client, std::string_view repo_string, const 
 
 tuple<GitHubResponse, bool> getGitHubTree(std::string_view repo_string, std::string_view commitSha)
 {
-    Client client(GITHUB_API_PREFIX);
-    initGitHubClient(client);
+    Client& client = githubClient();
 
     GitHubResponse response = fetchTree(client, repo_string, commitSha, true);
     if (!response.ok())
@@ -328,8 +340,7 @@ tuple<GitHubResponse, bool> getGitHubTree(std::string_view repo_string, std::str
 std::tuple<GitHubResponse, std::string> getBlobText(const std::string& repo_string,
                                                    const std::string& blobSha)
 {
-    Client client(GITHUB_API_PREFIX);
-    initGitHubClient(client);
+    Client& client = githubClient();
 
     // Replaces the default Accept header for this request only.
     auto res = client.Get("/repos/" + repo_string + "/git/blobs/" + blobSha,
@@ -354,8 +365,7 @@ static std::tuple<GitHubResponse,FileCommits> fetchCommits(const std::string& re
                                                            const std::string& path, const std::string& since,
                                                            bool skipBots)
 {
-    Client client(GITHUB_API_PREFIX);
-    initGitHubClient(client);
+    Client& client = githubClient();
 
     int page = 1;
 
@@ -426,8 +436,7 @@ std::tuple<GitHubResponse,FileCommits> getFolderCommitsSince(const std::string& 
 std::tuple<GitHubResponse, std::vector<FileChange>> getCommitFiles(const std::string& repo_string,
                                                                   const std::string& sha)
 {
-    Client client(GITHUB_API_PREFIX);
-    initGitHubClient(client);
+    Client& client = githubClient();
 
     auto res = client.Get("/repos/" + repo_string + "/commits/" + sha);
     GitHubResponse response;
@@ -458,8 +467,7 @@ std::tuple<GitHubResponse, std::optional<std::set<std::string>>> getChangedFiles
                                                                                const std::string& base,
                                                                                const std::string& head)
 {
-    Client client(GITHUB_API_PREFIX);
-    initGitHubClient(client);
+    Client& client = githubClient();
 
     // per_page=1: one commit per page; the files of the whole comparison come with page 1.
     Params params{{"per_page", "1"}};
@@ -506,8 +514,7 @@ static GitHubResponse queryHistories(const std::string& owner, const std::string
     const std::string query = "query { repository(owner: " + json(owner).dump() + ", name: " + json(name).dump() +
                               ") { object(oid: " + json(sha).dump() + ") { ... on Commit {" + histories + " } } } }";
 
-    Client client(GITHUB_API_PREFIX);
-    initGitHubClient(client);
+    Client& client = githubClient();
     auto res = client.Post("/graphql", json{{"query", query}}.dump(), "application/json");
 
     GitHubResponse response;

@@ -534,7 +534,7 @@ function cardShell(id, iconId, titleText, onClose) {
 }
 
 // ---- Maintenance patterns -------------------------------------------------------
-// GET /api/getcommits?repo=owner/repo&sha=<commit> (handleGetCommits in agentlens_server/core/endpoints.cpp):
+// GET /api/getcommits?repo=owner/repo&sha=<commit> (handleGetCommits in agentlens_server/core/commits_handler.cpp):
 //   { "complete": bool,
 //     "files": { "<path>": { "status": ..., "complete": bool, "commits": [{ "sha": ..., "date": ... }, ...] }, ... } }
 // A file's "complete" is false when it has more commits than were fetched. Its status says
@@ -666,7 +666,7 @@ function loadTab(i) {
 }
 
 // ---- Code co-evolution ------------------------------------------------------------
-// GET /api/codeevolution?repo=owner/repo&sha=<commit> (handleCodeEvolution in agentlens_server/core/endpoints.cpp):
+// GET /api/codeevolution?repo=owner/repo&sha=<commit> (handleCodeEvolution in agentlens_server/core/code_evolution_handler.cpp):
 //   { "complete": bool,
 //     "files": [{ path, link, folder, last_config_change, code_commits,
 //                 source_files (null if unknown), first_code_change, last_code_change, complete,
@@ -832,7 +832,7 @@ function codeFileList(files) {
 }
 
 // ---- References ------------------------------------------------------------------
-// GET /api/references?repo=owner/repo&sha=<commit> (handleReferences in agentlens_server/core/endpoints.cpp):
+// GET /api/references?repo=owner/repo&sha=<commit> (handleReferences in agentlens_server/core/references_handler.cpp):
 //   { "complete": bool, "tree_complete": bool,
 //     "files": [{ path, link, last_change, complete,
 //                 counts: { found, moved, missing, no_match, unknown },
@@ -1764,7 +1764,7 @@ function svgElement(tag, attributes, text) {
 }
 
 // ---- Analytics -----------------------------------------------------------------
-// Reads data.analytics, as written by handleAnalyze (agentlens_server/endpoints.cpp)
+// Reads data.analytics, as written by handleAnalyze (agentlens_server/core/repo_handlers.cpp)
 // with the to_json functions in agentlens_core/analytics/structure.cpp:
 //   size              { total_size, min_size, max_size, mean_size, median_size }   (bytes)
 //   location          { top_level, nested, max_depth }
@@ -1870,7 +1870,7 @@ function tabs(id, items, selected, onSelect) {
 }
 
 // ---- Topics of the context files ----------------------------------------------------
-// GET /api/topics?repo=owner/repo&sha=<commit> (handleTopics in agentlens_server/core/endpoints.cpp):
+// GET /api/topics?repo=owner/repo&sha=<commit> (handleTopics in agentlens_server/core/topics_handler.cpp):
 //   { "complete": bool, "files_read": n, "without_headings": n,
 //     "counts": { "<topic>": files, ... },
 //     "files": [{ path, link, read, title, topics: [topic, ...],

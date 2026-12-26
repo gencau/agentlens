@@ -88,7 +88,7 @@ Each change was scored alone before they were combined:
 | "setup", "requirements", "prerequisites", "dependencies" and "tools" count as Configuration only when no other word matches | "Testing Requirements" and "Pull Request Requirements" were counted as Configuration | Configuration 0.71 → 0.73 |
 | "pipeline(s)", "infrastructure" and "operations" count as DevOps only when no other word matches | "Compiler Pipeline Architecture" and "Testing Infrastructure" were counted as DevOps | DevOps 0.68 → 0.71 |
 
-`TOPICS_VERSION` in [endpoints.cpp](../agentlens_server/core/endpoints.cpp) went from 1 to 2, so topics.json files saved with the old word lists are computed again.
+`TOPICS_VERSION` in [topics_handler.cpp](../agentlens_server/core/topics_handler.cpp) went from 1 to 2, so topics.json files saved with the old word lists are computed again.
 
 ## Limits
 

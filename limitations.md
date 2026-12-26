@@ -93,12 +93,12 @@ Context files in one folder that give different agents the same instructions, an
 | Repositories per owner | 300 (3 × 100) | `MAX_REPO_PAGES`, `github/request.cpp` |
 | Changed files in a comparison | 300 (GitHub's limit) | `MAX_COMPARE_FILES`, `github/request.cpp` |
 | Paths per GraphQL history query | 15 | `PATHS_PER_QUERY`, `github/request.cpp` |
-| Commit file lists per code evolution request | 200 | `MAX_COMMIT_DETAILS`, `core/endpoints.cpp` |
-| Non-source files per folder for the GraphQL shortcut | 300 | `MAX_NON_SOURCE_PATHS`, `core/endpoints.cpp` |
-| History paths per references request | 400 | `MAX_HISTORY_PATHS`, `core/endpoints.cpp` |
-| Rename checks per references request | 100 | `MAX_RENAME_REQUESTS`, `core/endpoints.cpp` |
-| Largest file read for references | 256 KiB | `MAX_REFERENCE_FILE_SIZE`, `core/endpoints.cpp` |
-| Unclassified headings listed | 40 | `MAX_UNCLASSIFIED`, `core/endpoints.cpp` |
+| Commit file lists per code evolution request | 200 | `MAX_COMMIT_DETAILS`, `core/code_evolution_handler.cpp` |
+| Non-source files per folder for the GraphQL shortcut | 300 | `MAX_NON_SOURCE_PATHS`, `core/code_evolution_handler.cpp` |
+| History paths per references request | 400 | `MAX_HISTORY_PATHS`, `core/references_handler.cpp` |
+| Rename checks per references request | 100 | `MAX_RENAME_REQUESTS`, `core/references_handler.cpp` |
+| Largest file read for references | 256 KiB | `MAX_REFERENCE_FILE_SIZE`, `core/references_handler.cpp` |
+| Unclassified headings listed | 40 | `MAX_UNCLASSIFIED`, `core/topics_handler.cpp` |
 | Deepest heading for topics | H3 | `MAX_TOPIC_LEVEL`, `analytics/topics.h` |
 | Largest file treated as a pointer | 150 bytes | `POINTER_MAX_SIZE`, `analytics/drift.h` |
 | Longest extension in prose | 12 characters | `hasFileExtension`, `analytics/references.cpp` |
