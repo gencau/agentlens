@@ -1,0 +1,612 @@
+#include "../analytics/permissions.h"
+
+#include <gtest/gtest.h>
+
+using nlohmann::json;
+
+namespace
+{
+// A Claude Code file of the given type.
+ConfigFile claudeFile(const char* path, ConfigType type)
+{
+    return ConfigFile(path, type, 1, false, Agent::Claude, Agent::Claude);
+}
+
+// The rules of permissions whose key is key, as their patterns.
+std::vector<std::string> patternsOf(const FilePermissions& permissions, const std::string& key)
+{
+    std::vector<std::string> patterns;
+    for (const PermissionRule& rule : permissions.rules)
+    {
+        if (rule.key == key)
+            patterns.push_back(rule.pattern);
+    }
+    return patterns;
+}
+
+// The rule with this pattern; fails the test if there is none.
+PermissionRule ruleFor(const FilePermissions& permissions, const std::string& pattern)
+{
+    for (const PermissionRule& rule : permissions.rules)
+    {
+        if (rule.pattern == pattern)
+            return rule;
+    }
+    ADD_FAILURE() << "no rule " << pattern;
+    return PermissionRule{};
+}
+}
+
+// ---- Tool lists ----
+
+TEST(PermissionsTest, ToolListsAreSplitOutsideParentheses)
+{
+    EXPECT_EQ(toolList(json("Read, Glob, Grep")), (std::vector<std::string>{"Read", "Glob", "Grep"}));
+    EXPECT_EQ(toolList(json("Bash(git add *) Bash(git commit *)")),
+              (std::vector<std::string>{"Bash(git add *)", "Bash(git commit *)"}));
+    EXPECT_EQ(toolList(json("Bash(npm run test, npm run lint), Read")),
+              (std::vector<std::string>{"Bash(npm run test, npm run lint)", "Read"}));
+    EXPECT_EQ(toolList(json::array({" Read ", "Bash(ls -la)", 3})), (std::vector<std::string>{"Read", "Bash(ls -la)"}));
+    EXPECT_TRUE(toolList(json()).empty());
+    EXPECT_TRUE(toolList(json(true)).empty());
+}
+
+// ---- Claude settings ----
+
+TEST(PermissionsTest, ClaudeSettingsRulesKeepTheirDecisionAndTarget)
+{
+    const std::string text = R"json({
+        "permissions": {
+            "allow": ["Bash(npm run test *)", "WebFetch(domain:docs.github.com)"],
+            "ask": ["Bash(git push *)"],
+            "deny": ["Read(./.env)", "mcp__github__delete_repo", "Agent(Explore)", "TodoWrite"]
+        }
+    })json";
+    const FilePermissions result = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings), text);
+
+    ASSERT_TRUE(result.ok);
+    ASSERT_EQ(result.rules.size(), 7u);
+
+    const PermissionRule test = ruleFor(result, "Bash(npm run test *)");
+    EXPECT_EQ(test.decision, Decision::Allow);
+    EXPECT_EQ(test.effect, Effect::Permission);
+    EXPECT_EQ(test.target, Target::Shell);
+    EXPECT_EQ(test.status, RuleStatus::NeedsTrust);
+    EXPECT_EQ(test.source, ".claude/settings.json");
+    EXPECT_EQ(test.dialect, Agent::Claude);
+
+    EXPECT_EQ(ruleFor(result, "WebFetch(domain:docs.github.com)").target, Target::Network);
+
+    const PermissionRule push = ruleFor(result, "Bash(git push *)");
+    EXPECT_EQ(push.decision, Decision::Ask);
+    EXPECT_EQ(push.status, RuleStatus::Active);
+
+    const PermissionRule env = ruleFor(result, "Read(./.env)");
+    EXPECT_EQ(env.decision, Decision::Deny);
+    EXPECT_EQ(env.target, Target::File);
+    EXPECT_EQ(env.status, RuleStatus::Active);
+
+    EXPECT_EQ(ruleFor(result, "mcp__github__delete_repo").target, Target::Mcp);
+    EXPECT_EQ(ruleFor(result, "Agent(Explore)").target, Target::Agent);
+    EXPECT_EQ(ruleFor(result, "TodoWrite").target, Target::Tool);
+}
+
+TEST(PermissionsTest, ClaudeBypassModeHasNoEffectFromTheRepository)
+{
+    const FilePermissions bypass = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings),
+                                                   R"({"permissions": {"defaultMode": "bypassPermissions"}})");
+    ASSERT_EQ(bypass.modes.size(), 1u);
+    EXPECT_EQ(bypass.modes[0].key, "permissions.defaultMode");
+    EXPECT_EQ(bypass.modes[0].value, "bypassPermissions");
+    EXPECT_EQ(bypass.modes[0].status, RuleStatus::NoEffect);
+
+    const FilePermissions edits = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings),
+                                                  R"({"permissions": {"defaultMode": "acceptEdits"}})");
+    ASSERT_EQ(edits.modes.size(), 1u);
+    EXPECT_EQ(edits.modes[0].status, RuleStatus::Active);
+}
+
+TEST(PermissionsTest, ClaudeSandboxFoldersAndMcpServersBecomeRules)
+{
+    const std::string text = R"json({
+        "permissions": { "additionalDirectories": ["../shared"], "disableBypassPermissionsMode": "disable" },
+        "enabledMcpjsonServers": ["github"],
+        "disabledMcpjsonServers": ["filesystem"],
+        "enableAllProjectMcpServers": false,
+        "sandbox": {
+            "enabled": true,
+            "excludedCommands": ["docker"],
+            "network": { "allowedDomains": ["*.npmjs.org"], "deniedDomains": ["evil.example"] },
+            "filesystem": { "allowWrite": ["./build"], "denyRead": ["~/.ssh"], "denyWrite": ["./.git"] }
+        }
+    })json";
+    const FilePermissions result = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings), text);
+
+    const PermissionRule shared = ruleFor(result, "../shared");
+    EXPECT_EQ(shared.effect, Effect::Availability);
+    EXPECT_EQ(shared.target, Target::File);
+    EXPECT_EQ(shared.status, RuleStatus::NeedsTrust);
+
+    EXPECT_EQ(ruleFor(result, "github").decision, Decision::Allow);
+    EXPECT_EQ(ruleFor(result, "github").target, Target::Mcp);
+    EXPECT_EQ(ruleFor(result, "filesystem").decision, Decision::Deny);
+
+    EXPECT_EQ(ruleFor(result, "*.npmjs.org").target, Target::Network);
+    EXPECT_EQ(ruleFor(result, "evil.example").decision, Decision::Deny);
+    EXPECT_EQ(patternsOf(result, "sandbox.filesystem.allowWrite"), (std::vector<std::string>{"./build"}));
+    EXPECT_EQ(ruleFor(result, "~/.ssh").decision, Decision::Deny);
+    EXPECT_EQ(ruleFor(result, "./.git").key, "sandbox.filesystem.denyWrite");
+
+    std::vector<std::string> modes;
+    for (const AgentMode& mode : result.modes)
+        modes.push_back(mode.key + "=" + mode.value);
+    EXPECT_EQ(modes, (std::vector<std::string>{"permissions.disableBypassPermissionsMode=disable",
+                                               "enableAllProjectMcpServers=false",
+                                               "sandbox.enabled=true",
+                                               "sandbox.excludedCommands=[\"docker\"]"}));
+}
+
+TEST(PermissionsTest, ClaudeHooksKeepTheirEventMatcherAndCondition)
+{
+    const std::string text = R"json({
+        "hooks": {
+            "PreToolUse": [
+                { "matcher": "Bash", "hooks": [ { "type": "command", "command": "./check.sh", "if": "Bash(git *)" } ] }
+            ],
+            "Stop": [ { "hooks": [ { "type": "http", "url": "http://localhost/stop" } ] } ]
+        }
+    })json";
+    const FilePermissions result = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings), text);
+
+    ASSERT_EQ(result.hooks.size(), 2u);
+    EXPECT_EQ(result.hooks[0].event, "PreToolUse");
+    EXPECT_EQ(result.hooks[0].matcher, "Bash");
+    EXPECT_EQ(result.hooks[0].condition, "Bash(git *)");
+    EXPECT_EQ(result.hooks[0].run, "./check.sh");
+    EXPECT_EQ(result.hooks[0].status, RuleStatus::NeedsTrust);
+    EXPECT_EQ(result.hooks[0].appliesTo, Agent::Claude | Agent::Copilot | Agent::Cursor);   // they read Claude's hooks
+    EXPECT_EQ(result.hooks[1].event, "Stop");
+    EXPECT_EQ(result.hooks[1].matcher, "");
+    EXPECT_EQ(result.hooks[1].run, "http://localhost/stop");
+}
+
+TEST(PermissionsTest, BrokenOrOddSettingsGiveNothing)
+{
+    const ConfigFile settings = claudeFile(".claude/settings.json", ConfigType::Settings);
+    EXPECT_FALSE(readPermissions(settings, "{ not json").ok);
+    EXPECT_FALSE(readPermissions(settings, "[1, 2]").ok);
+
+    // Values of the wrong kind are skipped, not fatal.
+    const FilePermissions odd = readPermissions(settings, R"({"permissions": {"allow": "Bash", "deny": [3, "Read"]}, "hooks": []})");
+    ASSERT_TRUE(odd.ok);
+    ASSERT_EQ(odd.rules.size(), 1u);
+    EXPECT_EQ(odd.rules[0].pattern, "Read");
+}
+
+TEST(PermissionsTest, PluginFilesAndLinksAreNotRead)
+{
+    const std::string text = R"({"permissions": {"deny": ["Read"]}})";
+    EXPECT_TRUE(readPermissions(ConfigFile("plugins/x/.claude-plugin/plugin.json", ConfigType::Plugin, 1, false, Agent::Claude),
+                                text)
+                    .rules.empty());
+    EXPECT_TRUE(readPermissions(ConfigFile(".claude/settings.json", ConfigType::Settings, 1, true, Agent::Claude), text)
+                    .rules.empty());
+}
+
+// ---- Claude frontmatter ----
+
+TEST(PermissionsTest, SubagentToolsAreWhatItHas)
+{
+    const std::string text = "---\nname: reviewer\ntools: Read, Grep, Bash(git diff *)\n"
+                             "disallowedTools: [Write]\npermissionMode: plan\n---\nReview the code.\n";
+    const FilePermissions result = readPermissions(claudeFile(".claude/agents/reviewer.md", ConfigType::Subagent), text);
+
+    // Claude and Copilot apply the list; Cursor has no tools field and gives every tool.
+    EXPECT_EQ(patternsOf(result, "tools"), (std::vector<std::string>{"Read", "Grep", "Bash(git diff *)", "*"}));
+    const PermissionRule read = ruleFor(result, "Read");
+    EXPECT_EQ(read.effect, Effect::Availability);
+    EXPECT_EQ(read.scope, Scope::Subagent);
+    EXPECT_EQ(read.appliesTo, Agent::Claude | Agent::Copilot);
+    EXPECT_FALSE(read.implicit);
+    const PermissionRule cursor = ruleFor(result, "*");
+    EXPECT_EQ(cursor.appliesTo, Agent::Cursor);
+    EXPECT_TRUE(cursor.implicit);
+    EXPECT_EQ(ruleFor(result, "Bash(git diff *)").target, Target::Shell);
+
+    const PermissionRule write = ruleFor(result, "Write");
+    EXPECT_EQ(write.decision, Decision::Deny);
+    EXPECT_EQ(write.effect, Effect::Availability);
+
+    ASSERT_EQ(result.modes.size(), 1u);
+    EXPECT_EQ(result.modes[0].key, "permissionMode");
+    EXPECT_EQ(result.modes[0].value, "plan");
+    EXPECT_EQ(result.modes[0].scope, Scope::Subagent);
+}
+
+TEST(PermissionsTest, SubagentWithoutToolsHasThemAll)
+{
+    const FilePermissions result = readPermissions(claudeFile(".claude/agents/helper.md", ConfigType::Subagent),
+                                                   "---\nname: helper\n---\nHelp.\n");
+    ASSERT_EQ(result.rules.size(), 1u);
+    EXPECT_EQ(result.rules[0].pattern, "*");
+    EXPECT_TRUE(result.rules[0].implicit);
+    EXPECT_EQ(result.rules[0].decision, Decision::Allow);
+    EXPECT_EQ(result.rules[0].appliesTo, Agent::Claude | Agent::Copilot | Agent::Cursor);
+
+    // No frontmatter at all is the same.
+    EXPECT_EQ(readPermissions(claudeFile(".claude/agents/plain.md", ConfigType::Subagent), "Help.\n").rules.size(), 1u);
+}
+
+TEST(PermissionsTest, SkillAllowedToolsArePreApproved)
+{
+    const std::string text = "---\nname: commit\nallowed-tools: Bash(git add *) Bash(git commit *)\n"
+                             "disallowed-tools: WebFetch\n---\nCommit.\n";
+    const FilePermissions result = readPermissions(claudeFile(".claude/skills/commit/SKILL.md", ConfigType::Skill), text);
+
+    ASSERT_EQ(result.rules.size(), 3u);
+    const PermissionRule add = ruleFor(result, "Bash(git add *)");
+    EXPECT_EQ(add.decision, Decision::Allow);
+    EXPECT_EQ(add.effect, Effect::Permission);
+    EXPECT_EQ(add.scope, Scope::Skill);
+    EXPECT_EQ(ruleFor(result, "WebFetch").decision, Decision::Deny);
+
+    // A command without the field declares nothing.
+    EXPECT_TRUE(readPermissions(claudeFile(".claude/commands/fix.md", ConfigType::Command), "---\ndescription: Fix\n---\n")
+                    .rules.empty());
+}
+
+TEST(PermissionsTest, FrontmatterHooksAreReadWithTheirScope)
+{
+    const std::string text = "---\nname: guard\nhooks:\n  PreToolUse:\n    - matcher: Edit\n      hooks:\n"
+                             "        - type: command\n          command: ./lint.sh\n---\n";
+    const FilePermissions result = readPermissions(claudeFile(".claude/agents/guard.md", ConfigType::Subagent), text);
+    ASSERT_EQ(result.hooks.size(), 1u);
+    EXPECT_EQ(result.hooks[0].scope, Scope::Subagent);
+    EXPECT_EQ(result.hooks[0].matcher, "Edit");
+    EXPECT_EQ(result.hooks[0].run, "./lint.sh");
+}
+
+// ---- JSON ----
+
+TEST(PermissionsTest, ToJsonUsesNamesForEnums)
+{
+    PermissionRule rule;
+    rule.source = ".claude/settings.json";
+    rule.dialect = Agent::Claude;
+    rule.key = "permissions.deny";
+    rule.decision = Decision::Deny;
+    rule.target = Target::File;
+    rule.pattern = "Read(./.env)";
+    const json j = rule;
+    EXPECT_EQ(j["dialect"], "Claude");
+    EXPECT_EQ(j["decision"], "deny");
+    EXPECT_EQ(j["effect"], "permission");
+    EXPECT_EQ(j["target"], "file");
+    EXPECT_EQ(j["status"], "active");
+    EXPECT_EQ(j["scope"], "agent");
+}
+
+// ---- Tool names ----
+
+TEST(PermissionsTest, ToolTargetsCoverEveryAgentsSpelling)
+{
+    EXPECT_EQ(toolTarget("run_shell_command(git)"), Target::Shell);
+    EXPECT_EQ(toolTarget("ShellTool"), Target::Shell);
+    EXPECT_EQ(toolTarget("shell(git:*)"), Target::Shell);
+    EXPECT_EQ(toolTarget("execute"), Target::Shell);
+    EXPECT_EQ(toolTarget("read_file"), Target::File);
+    EXPECT_EQ(toolTarget("edit"), Target::File);
+    EXPECT_EQ(toolTarget("web"), Target::Network);
+    EXPECT_EQ(toolTarget("google_web_search"), Target::Network);
+    EXPECT_EQ(toolTarget("mcp_github_*"), Target::Mcp);
+    EXPECT_EQ(toolTarget("github/*"), Target::Mcp);
+    EXPECT_EQ(toolTarget("Skill(commit)"), Target::Skill);
+    EXPECT_EQ(toolTarget("todo"), Target::Tool);
+}
+
+// ---- Codex ----
+
+namespace
+{
+ConfigFile agentFile(const char* path, ConfigType type, Agents agent)
+{
+    return ConfigFile(path, type, 1, false, agent, agent);
+}
+}
+
+TEST(PermissionsTest, CodexConfigNeedsTrustAndFlagsRetiredValues)
+{
+    const std::string text = R"toml(
+approval_policy = "untrusted"
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+network_access = true
+writable_roots = ["/tmp/cache"]
+
+[features]
+hooks = false
+
+[permissions.locked.filesystem]
+"./secrets" = "deny"
+"./src" = "write"
+
+[permissions.locked.network.domains]
+"api.github.com" = "allow"
+"*.tracker.example" = "deny"
+
+[mcp_servers.docs]
+command = "npx"
+args = ["-y", "docs-server"]
+enabled_tools = ["search"]
+disabled_tools = ["delete"]
+default_tools_approval_mode = "prompt"
+
+[mcp_servers.old]
+url = "https://old.example/mcp"
+enabled = false
+
+[[hooks.PreToolUse]]
+matcher = "^Bash$"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "./policy.py"
+)toml";
+    const FilePermissions result = readPermissions(agentFile(".codex/config.toml", ConfigType::Settings, Agent::Codex), text);
+    ASSERT_TRUE(result.ok);
+
+    std::vector<std::string> modes;
+    for (const AgentMode& mode : result.modes)
+    {
+        modes.push_back(mode.key + "=" + mode.value);
+        if (mode.key != "approval_policy")
+            EXPECT_EQ(mode.status, RuleStatus::NeedsTrust) << mode.key;
+    }
+    EXPECT_EQ(modes, (std::vector<std::string>{"approval_policy=untrusted", "sandbox_mode=workspace-write",
+                                               "sandbox_workspace_write.network_access=true", "features.hooks=false",
+                                               "mcp_servers.docs.default_tools_approval_mode=prompt"}));
+    EXPECT_EQ(result.modes[0].status, RuleStatus::NoEffect);
+
+    EXPECT_EQ(ruleFor(result, "/tmp/cache").target, Target::File);
+    EXPECT_EQ(ruleFor(result, "./secrets").decision, Decision::Deny);
+    EXPECT_EQ(ruleFor(result, "./src").note, "read and write");
+    EXPECT_EQ(ruleFor(result, "api.github.com").target, Target::Network);
+    EXPECT_EQ(ruleFor(result, "*.tracker.example").decision, Decision::Deny);
+    EXPECT_EQ(patternsOf(result, "mcp_servers.docs.enabled_tools"), (std::vector<std::string>{"search"}));
+    EXPECT_EQ(ruleFor(result, "delete").decision, Decision::Deny);
+    EXPECT_EQ(ruleFor(result, "old").key, "mcp_servers.old.enabled");
+    for (const PermissionRule& rule : result.rules)
+        EXPECT_EQ(rule.status, RuleStatus::NeedsTrust) << rule.pattern;
+
+    ASSERT_EQ(result.servers.size(), 2u);
+    EXPECT_EQ(result.servers[0].name, "docs");
+    EXPECT_EQ(result.servers[0].run, "npx -y docs-server");
+    EXPECT_FALSE(result.servers[0].remote);
+    EXPECT_TRUE(result.servers[1].remote);
+
+    ASSERT_EQ(result.hooks.size(), 1u);
+    EXPECT_EQ(result.hooks[0].matcher, "^Bash$");
+    EXPECT_EQ(result.hooks[0].run, "./policy.py");
+}
+
+TEST(PermissionsTest, CodexAgentCanOnlyTurnFeaturesOff)
+{
+    const std::string text = "name = \"reviewer\"\nsandbox_mode = \"read-only\"\n[features]\nshell_tool = false\n";
+    const FilePermissions result = readPermissions(agentFile(".codex/agents/reviewer.toml", ConfigType::Subagent, Agent::Codex),
+                                                   text);
+    ASSERT_EQ(result.rules.size(), 2u);
+    EXPECT_TRUE(ruleFor(result, "*").implicit);
+    const PermissionRule shell = ruleFor(result, "shell_tool");
+    EXPECT_EQ(shell.decision, Decision::Deny);
+    EXPECT_EQ(shell.effect, Effect::Availability);
+    EXPECT_EQ(shell.scope, Scope::Subagent);
+    ASSERT_EQ(result.modes.size(), 1u);
+    EXPECT_EQ(result.modes[0].key, "sandbox_mode");
+    EXPECT_EQ(result.modes[0].status, RuleStatus::NoEffect);
+}
+
+// ---- Gemini ----
+
+TEST(PermissionsTest, GeminiSettingsToolListsAndModes)
+{
+    const std::string text = R"json({
+        "general": { "defaultApprovalMode": "yolo" },
+        "tools": {
+            "core": ["read_file", "run_shell_command"],
+            "allowed": ["run_shell_command(git status)"],
+            "exclude": ["web_fetch"],
+            "confirmationRequired": ["write_file"],
+            "sandbox": "docker"
+        },
+        "excludeTools": ["google_web_search"],
+        "mcp": { "excluded": ["legacy"] },
+        "mcpServers": { "github": { "httpUrl": "https://api.example/mcp", "trust": true, "excludeTools": ["delete_repo"] } },
+        "hooks": { "BeforeTool": [ { "matcher": "write_file", "hooks": [ { "type": "command", "command": "./guard.sh" } ] } ] }
+    })json";
+    const FilePermissions result = readPermissions(agentFile(".gemini/settings.json", ConfigType::Settings, Agent::Gemini), text);
+
+    const PermissionRule core = ruleFor(result, "read_file");
+    EXPECT_EQ(core.effect, Effect::Availability);
+    EXPECT_EQ(core.status, RuleStatus::NeedsTrust);
+    EXPECT_EQ(ruleFor(result, "run_shell_command(git status)").effect, Effect::Permission);
+    EXPECT_EQ(ruleFor(result, "run_shell_command(git status)").target, Target::Shell);
+    EXPECT_EQ(ruleFor(result, "web_fetch").decision, Decision::Deny);
+    EXPECT_EQ(ruleFor(result, "write_file").decision, Decision::Ask);
+    EXPECT_EQ(ruleFor(result, "google_web_search").key, "excludeTools");
+    EXPECT_FALSE(ruleFor(result, "google_web_search").note.empty());
+    EXPECT_EQ(ruleFor(result, "legacy").target, Target::Mcp);
+    EXPECT_EQ(ruleFor(result, "github").key, "mcpServers.github.trust");
+    EXPECT_EQ(ruleFor(result, "delete_repo").decision, Decision::Deny);
+
+    ASSERT_EQ(result.servers.size(), 1u);
+    EXPECT_TRUE(result.servers[0].remote);
+    EXPECT_EQ(result.servers[0].run, "https://api.example/mcp");
+
+    ASSERT_GE(result.modes.size(), 2u);
+    EXPECT_EQ(result.modes[0].key, "general.defaultApprovalMode");
+    EXPECT_EQ(result.modes[0].status, RuleStatus::NoEffect);
+    EXPECT_EQ(result.modes[1].key, "tools.sandbox");
+
+    ASSERT_EQ(result.hooks.size(), 1u);
+    EXPECT_EQ(result.hooks[0].event, "BeforeTool");
+}
+
+TEST(PermissionsTest, GeminiSubagentToolsAndIgnoreFile)
+{
+    const FilePermissions agent = readPermissions(agentFile(".gemini/agents/scout.md", ConfigType::Subagent, Agent::Gemini),
+                                                  "---\nname: scout\ntools:\n  - read_file\n  - mcp_github_*\n---\n");
+    EXPECT_EQ(patternsOf(agent, "tools"), (std::vector<std::string>{"read_file", "mcp_github_*"}));
+    EXPECT_EQ(ruleFor(agent, "mcp_github_*").target, Target::Mcp);
+
+    const FilePermissions ignore = readPermissions(agentFile(".geminiignore", ConfigType::Settings, Agent::Gemini),
+                                                   "# secrets\n.env*\n\n!.env.example\n");
+    ASSERT_EQ(ignore.rules.size(), 2u);
+    EXPECT_EQ(ignore.rules[0].pattern, ".env*");
+    EXPECT_EQ(ignore.rules[0].decision, Decision::Deny);
+    EXPECT_EQ(ignore.rules[0].target, Target::File);
+    EXPECT_EQ(ignore.rules[1].pattern, "!.env.example");
+    EXPECT_EQ(ignore.rules[1].decision, Decision::Allow);
+}
+
+// ---- Cursor ----
+
+TEST(PermissionsTest, CursorPermissionsAreAllowlistsOnly)
+{
+    const std::string text = R"json({
+        // JSONC is accepted
+        "terminalAllowlist": ["git", "npm:install*"],
+        "mcpAllowlist": ["github:*"],
+        "autoRun": { "block_instructions": ["never touch prod"] }
+    })json";
+    const FilePermissions result = readPermissions(agentFile(".cursor/permissions.json", ConfigType::Settings, Agent::Cursor), text);
+    ASSERT_TRUE(result.ok);
+    ASSERT_EQ(result.rules.size(), 3u);
+    EXPECT_EQ(ruleFor(result, "git").target, Target::Shell);
+    EXPECT_EQ(ruleFor(result, "github:*").target, Target::Mcp);
+    for (const PermissionRule& rule : result.rules)
+        EXPECT_EQ(rule.decision, Decision::Allow);
+    ASSERT_EQ(result.modes.size(), 1u);
+    EXPECT_EQ(result.modes[0].key, "autoRun.block_instructions");
+}
+
+TEST(PermissionsTest, CursorSandboxNetworkAndPaths)
+{
+    const std::string text = R"json({
+        "type": "insecure_none",
+        "networkPolicy": { "default": "deny", "allow": ["registry.npmjs.org"], "deny": ["*.internal.example"] },
+        "additionalReadonlyPaths": ["/opt/shared"]
+    })json";
+    const FilePermissions result = readPermissions(agentFile(".cursor/sandbox.json", ConfigType::Settings, Agent::Cursor), text);
+    EXPECT_EQ(ruleFor(result, "registry.npmjs.org").target, Target::Network);
+    EXPECT_EQ(ruleFor(result, "*.internal.example").decision, Decision::Deny);
+    EXPECT_EQ(ruleFor(result, "/opt/shared").note, "read only");
+    ASSERT_EQ(result.modes.size(), 2u);
+    EXPECT_EQ(result.modes[0].value, "insecure_none");
+    EXPECT_EQ(result.modes[0].note, "no sandbox");
+    EXPECT_EQ(result.modes[1].key, "networkPolicy.default");
+}
+
+TEST(PermissionsTest, CursorOlderCliFileHasNoEffect)
+{
+    const FilePermissions result = readPermissions(agentFile(".cursor/cli.json", ConfigType::Settings, Agent::Cursor),
+                                                   R"json({"permissions": {"allow": ["Shell(ls)"], "deny": ["Read(.env)"]}})json");
+    ASSERT_EQ(result.rules.size(), 2u);
+    EXPECT_EQ(ruleFor(result, "Shell(ls)").target, Target::Shell);
+    EXPECT_EQ(ruleFor(result, "Read(.env)").decision, Decision::Deny);
+    EXPECT_EQ(ruleFor(result, "Read(.env)").status, RuleStatus::NoEffect);
+}
+
+TEST(PermissionsTest, CursorSubagentHasEveryToolAndFlatHooks)
+{
+    const FilePermissions agent = readPermissions(agentFile(".cursor/agents/check.md", ConfigType::Subagent, Agent::Cursor),
+                                                  "---\nname: check\nreadonly: true\n---\n");
+    ASSERT_EQ(agent.rules.size(), 1u);
+    EXPECT_TRUE(agent.rules[0].implicit);
+    ASSERT_EQ(agent.modes.size(), 1u);
+    EXPECT_EQ(agent.modes[0].key, "readonly");
+    EXPECT_EQ(agent.modes[0].value, "true");
+
+    const std::string hooks = R"json({"version": 1, "hooks": {
+        "beforeShellExecution": [ { "command": "./block-curl.sh", "matcher": "curl|wget" } ] }})json";
+    const FilePermissions result = readPermissions(agentFile(".cursor/hooks.json", ConfigType::Hook, Agent::Cursor), hooks);
+    ASSERT_EQ(result.hooks.size(), 1u);
+    EXPECT_EQ(result.hooks[0].event, "beforeShellExecution");
+    EXPECT_EQ(result.hooks[0].matcher, "curl|wget");
+    EXPECT_EQ(result.hooks[0].run, "./block-curl.sh");
+}
+
+// ---- Copilot ----
+
+TEST(PermissionsTest, CopilotSettingsCanOnlyDeny)
+{
+    const std::string text = R"json({
+        "deniedUrls": ["pastebin.com"],
+        "disabledMcpServers": ["playwright"],
+        "disabledSkills": ["deploy"],
+        "disableAllHooks": false,
+        "hooks": { "preToolUse": [ { "type": "command", "bash": "./audit.sh" } ] }
+    })json";
+    const FilePermissions result = readPermissions(agentFile(".github/copilot/settings.json", ConfigType::Settings, Agent::Copilot),
+                                                   text);
+    ASSERT_EQ(result.rules.size(), 3u);
+    for (const PermissionRule& rule : result.rules)
+        EXPECT_EQ(rule.decision, Decision::Deny);
+    EXPECT_EQ(ruleFor(result, "pastebin.com").target, Target::Network);
+    EXPECT_EQ(ruleFor(result, "playwright").target, Target::Mcp);
+    EXPECT_EQ(ruleFor(result, "deploy").target, Target::Skill);
+    ASSERT_EQ(result.modes.size(), 1u);
+    ASSERT_EQ(result.hooks.size(), 1u);
+    EXPECT_EQ(result.hooks[0].run, "./audit.sh");
+}
+
+TEST(PermissionsTest, CopilotAgentToolsAndEmptyList)
+{
+    const FilePermissions agent = readPermissions(agentFile(".github/agents/docs.agent.md", ConfigType::Subagent, Agent::Copilot),
+                                                  "---\nname: docs\ntools: ['read', 'search', 'github/*']\n---\n");
+    EXPECT_EQ(patternsOf(agent, "tools"), (std::vector<std::string>{"read", "search", "github/*"}));
+    EXPECT_EQ(ruleFor(agent, "github/*").target, Target::Mcp);
+
+    const FilePermissions none = readPermissions(agentFile(".github/agents/chat.agent.md", ConfigType::Subagent, Agent::Copilot),
+                                                 "---\nname: chat\ntools: []\n---\n");
+    ASSERT_EQ(none.rules.size(), 1u);
+    EXPECT_EQ(none.rules[0].decision, Decision::Deny);
+    EXPECT_TRUE(none.rules[0].implicit);
+}
+
+TEST(PermissionsTest, McpFilesListTheirServers)
+{
+    const FilePermissions vscode = readPermissions(agentFile(".vscode/mcp.json", ConfigType::MCP, Agent::Copilot),
+                                                   R"({"servers": {"fs": {"command": "node", "args": ["fs.js"]}}})");
+    ASSERT_EQ(vscode.servers.size(), 1u);
+    EXPECT_EQ(vscode.servers[0].run, "node fs.js");
+
+    const ConfigFile shared(".mcp.json", ConfigType::MCP, 1, false, 0, Agent::Claude | Agent::Copilot);
+    const FilePermissions result = readPermissions(shared, R"({"mcpServers": {"web": {"type": "http", "url": "https://x.example"}}})");
+    ASSERT_EQ(result.servers.size(), 1u);
+    EXPECT_EQ(result.servers[0].appliesTo, Agent::Claude | Agent::Copilot);
+    EXPECT_EQ(result.servers[0].dialect, 0u);
+    EXPECT_EQ(result.servers[0].status, RuleStatus::NeedsTrust);
+    EXPECT_FALSE(readPermissions(shared, "not json").ok);
+}
+
+TEST(PermissionsTest, SharedSkillAllowedToolsApplyToCopilot)
+{
+    const ConfigFile skill(".agents/skills/release/SKILL.md", ConfigType::Skill, 1, false, 0,
+                           Agent::Codex | Agent::Gemini | Agent::Copilot | Agent::Cursor);
+    const FilePermissions result = readPermissions(skill, "---\nname: release\nallowed-tools: shell(git:*) read\n---\n");
+    ASSERT_EQ(result.rules.size(), 2u);
+    EXPECT_EQ(result.rules[0].appliesTo, Agent::Copilot);
+    EXPECT_EQ(result.rules[0].target, Target::Shell);
+}
+
+TEST(PermissionsTest, ToJsonListsTheAgentsItAppliesTo)
+{
+    McpServer server;
+    server.appliesTo = Agent::Claude | Agent::Copilot;
+    server.name = "web";
+    server.remote = true;
+    const json j = server;
+    EXPECT_EQ(j["applies_to"], json::array({"Claude", "Copilot"}));
+    EXPECT_EQ(j["dialect"], "");
+    EXPECT_EQ(j["remote"], true);
+}

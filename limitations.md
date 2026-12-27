@@ -91,6 +91,17 @@ Not shown on the page yet: the frontmatter and JSON, TOML and YAML content of co
 - **Large YAML documents are rejected**: more than 100,000 values once aliases are expanded, or nesting deeper than 64 levels.
 - JSON may have comments and trailing commas. Only the first document of a multi-document YAML file is read.
 
+## Permissions
+
+Not shown on the page yet: what configuration files allow, ask about or deny.
+
+- **Read so far**: the settings, ignore, hook and MCP files of Claude Code, Codex, Gemini CLI, Cursor and Copilot, and the frontmatter of their subagents, skills and commands. Codex `.rules` files and Gemini policies are not read yet.
+- **Plugin files are not read**: they apply only once the plugin is installed.
+- **Patterns are kept as written**, in their agent's syntax, not translated into a common one. A Claude pattern that Copilot also applies (from `.claude/skills` or `.claude/commands`) is assumed to mean the same to Copilot.
+- **Hooks**: only their event, matcher, condition and command are known; what they block is decided by their script.
+- **What the user's own settings or trust choice do is unknown**: a rule marked as applying after trust may never apply.
+- **Undefined values are not interpreted**: Codex's MCP approval modes are shown as written.
+
 ## Caching and the server
 
 - **Results are cached per commit, forever.** A commit never changes, so a finished result is reused. Partial results are not saved, so a reload continues. A result computed by older rules is recomputed once its version number is raised.

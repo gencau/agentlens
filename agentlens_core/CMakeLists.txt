@@ -14,7 +14,14 @@ add_library(agentlens_core
     parsers/toml_parser.cpp
     parsers/frontmatter.cpp
     parsers/config_data.cpp
-    analytics/structure.cpp)
+    analytics/structure.cpp
+    analytics/permissions.cpp
+    analytics/permissions_claude.cpp
+    analytics/permissions_codex.cpp
+    analytics/permissions_gemini.cpp
+    analytics/permissions_cursor.cpp
+    analytics/permissions_copilot.cpp
+    analytics/permissions_shared.cpp)
 target_include_directories(agentlens_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(agentlens_core PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -35,7 +42,8 @@ enable_testing()
 add_executable(agentlens_tests
     tests/config_files_test.cpp
     tests/structure_test.cpp
-    tests/parsers_test.cpp)
+    tests/parsers_test.cpp
+    tests/permissions_test.cpp)
 target_link_libraries(agentlens_tests PRIVATE agentlens_core GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(agentlens_tests)

@@ -1,0 +1,79 @@
+# permissions (permissions.h, permissions.cpp, permission_readers.h, permissions_*.cpp)
+
+`readPermissions` turns one configuration file into records:
+- `PermissionRule`s: allow, ask or deny something.
+- `AgentMode`s: settings of the whole agent or of a subagent.
+- `HookCheck`s: hooks that may block actions.
+- `McpServer`s: servers that add tools.
+
+The formats come from `methods/agent-permission-formats.md`. This note covers all the files of the module.
+
+## Files
+
+- `permissions.h`: the records, `readPermissions`, `toolList`, `toolTarget`. The only header other code includes.
+- `permission_readers.h`: what the readers share. It declares one reader per agent and the helpers (`valueAt`, `addRules`, `addMode`, `addHooks`, `addMcpServers`, `addIgnoreLines`, `addSubagentTools`).
+- `permissions.cpp`: the enums' names, the helpers, the dispatch on `writtenFor`, and the JSON output.
+- One file per agent:
+  - `permissions_claude.cpp`: `.claude/settings*.json`, and the frontmatter of agents, skills and commands.
+  - `permissions_codex.cpp`: `.codex/config.toml`, `.codex/hooks.json`, `.codex/agents/*.toml`.
+  - `permissions_gemini.cpp`: `.gemini/settings.json`, `.gemini/agents`, `.geminiignore`.
+  - `permissions_cursor.cpp`: `.cursor/permissions.json`, `sandbox.json`, `cli.json`, `hooks.json`, `mcp.json`, `.cursor/agents`, `.cursorignore`.
+  - `permissions_copilot.cpp`: `.github/copilot/settings*.json`, `.github/hooks`, `.github/agents` and `chatmodes`, `.github/prompts`, `.github/skills`, `.github/mcp.json`, `.vscode/mcp.json`.
+  - `permissions_shared.cpp`: formats no single agent owns (`writtenFor` 0): `.mcp.json` and `.agents/skills`.
+
+The readers were split by agent so that each file stays readable. Each one decides which of its agent's files it reads and returns an empty result for the others.
+
+## Design
+
+- **One record for every agent.** Each agent words verdicts differently (Codex `prompt`/`forbidden`, Gemini `ask_user`), so `Decision` has only allow/ask/deny. `pattern` stays as written, and `dialect` says whose syntax it is in. The patterns are not translated into one syntax, because the dialects don't map one-to-one (Claude's gitignore paths, Codex's command prefixes, Gemini's regular expressions, Cursor's `*.x`, which includes the bare domain).
+- **`dialect` and `appliesTo` are separate.** A file in one agent's syntax may be applied by others, but only in part. Copilot and Cursor run the hooks of `.claude/settings.json`, but not its permission rules. Copilot applies the `tools` of `.claude/agents` and the `allowed-tools` of `.claude/skills` and `.claude/commands`. Each reader sets `appliesTo` per key, from the research note, instead of copying the classifier's `readBy`, which says only who reads the file. The exception is `.mcp.json`, which every reader applies as a whole, so `readBy` is used there.
+- **Cursor's implicit rule for `.claude/agents`.** Cursor reads Claude's subagents but has no `tools` field, so a Claude subagent limited to `Read` still has every tool in Cursor. That rule isn't written anywhere: it is an implicit `*` that applies to Cursor only.
+- **`Effect`: Permission or Availability.** Two kinds of lists look alike but mean different things. A subagent's `tools` says which tools exist for it at all (Availability). A skill's `allowed-tools` pre-approves tools while the skill runs and leaves the others available under the usual permissions (Permission). The plan called the second one "Approval". It was renamed to Permission because "a deny Approval" reads oddly.
+- **`RuleStatus`.** A rule in a repository doesn't always apply as written.
+  - NeedsTrust:
+    - Claude's `allow` rules, `additionalDirectories` and hooks (its `ask` and `deny` rules apply right away).
+    - Everything in Codex's `.codex` folder.
+    - Gemini's project settings.
+    - The hooks of Cursor and Copilot.
+    - `.mcp.json`'s servers, which Claude asks each user about.
+  - NoEffect:
+    - Claude's `defaultMode` `auto` and `bypassPermissions`, ignored in project files since v2.1.257.
+    - Codex's retired `approval_policy = "untrusted"`.
+    - Gemini's `defaultApprovalMode` `yolo`, which is command line only.
+    - A Codex custom agent's `sandbox_mode`, `approval_policy` and `mcp_servers`, which can't override the session.
+    - Cursor's undocumented `cli.json`.
+- **Implicit rules.** A missing field can be the widest grant, so it gets a rule of its own with `implicit = true`:
+  - A subagent without `tools` (Claude, Gemini, Copilot) gets `*`.
+  - Every Cursor subagent gets `*`, since Cursor has no such field.
+  - Every Codex custom agent gets `*`, since it inherits the session and can only turn features off.
+  - An empty `tools: []` gives an implicit `*` Deny: no tools.
+
+  A skill or command without `allowed-tools` grants nothing, so it gets no rule.
+- **Target from the tool name** (`toolTarget`). One table covers every agent's spelling, compared in lowercase:
+  - Shell: Claude `Bash`, Gemini `run_shell_command` and its old class name `ShellTool`, Copilot `shell` and `execute`.
+  - Network: `WebFetch`, `web_fetch`, `web`, `url`, `domain`.
+  - Mcp: `mcp_*`/`mcp__*`, and Copilot's `server/tool`.
+  - Agent: `Agent`, `Task`.
+  - Skill: `Skill`, `activate_skill`.
+  - Otherwise Tool.
+
+  One table instead of one per agent: the names don't collide, and a shared format (`.agents/skills`) has no single dialect. Lists without tool names (sandbox paths, domains, MCP server names) get their target from the key.
+- **Tool lists** (`toolList`) come as a YAML list, a comma string (`Read, Grep`) or a space-separated string (`Bash(git add *) Bash(git commit *)`). The string is split on commas and spaces outside parentheses, so `Bash(npm run test, npm run lint)` stays one rule.
+- **Hooks come in two shapes** (`addHooks`). Claude, Codex and Gemini nest handlers: `{matcher, hooks: [{type, command, if}]}`. Cursor and Copilot write one handler per entry: `{command | bash | powershell, matcher}`. An entry with a `hooks` list is read as nested, and any other as a handler. A handler that runs nothing is skipped, which also skips non-hook keys that some files keep under `hooks`.
+- **MCP servers** (`addMcpServers`): `url`, `httpUrl` or `serverUrl` make a remote server. Otherwise `command` and `args` are joined into one command line. `.vscode/mcp.json` names its list `servers`, the others `mcpServers`.
+- **Ignore files** (`.cursorignore`, `.geminiignore`): each line is a File Deny, and a `!` line is an Allow that takes files back out. `.cursorindexingignore` is not read: it only keeps files out of the index.
+- **Mode values are text.** `AgentMode::value` is a string so that one field holds `"plan"`, `true` and `["docker"]` alike (a non-string value is its JSON).
+- **Nothing is assumed about a file's shape.** The files come from any repository. `valueAt` returns null for a missing key or a non-object, and entries of the wrong kind are skipped. Only a file that isn't valid in its format, or isn't an object, is `ok = false`.
+- **Plugin files and links are skipped.** A plugin's settings and agents apply only once the plugin is installed, which the repository doesn't say. A symlink's recorded text is the path it points to.
+- **Both shapes of Codex's `network.domains`** are read, a table with `allow`/`deny` lists and a domain → `"allow"`/`"deny"` table, because the docs don't show the exact shape.
+
+## Limits
+
+- `disallowedTools` with parentheses (`Bash(rm *)`) removes the whole tool in a Claude subagent, not only the commands named. It is kept as written, with a note.
+- A Claude subagent's `permissionMode` is ignored when the main agent runs in `bypassPermissions`, `acceptEdits` or `auto`. That can't be known from the repository, so it is only a note.
+- What a hook allows or blocks is in its script. Only the event, matcher, `if` rule and command are recorded.
+- Codex MCP approval modes (`auto`, `prompt`, `writes`, `approve`) are kept as modes, not rules, because the docs don't define them.
+- A Claude pattern applied by Copilot (from `.claude/skills` or `.claude/commands`) is kept in Claude's syntax. Whether Copilot matches it the same way is not documented.
+- What one file does to another is left to the handler: `disabledMcpjsonServers` turning off a server of `.mcp.json`, or `respectGeminiIgnore: false` turning off `.geminiignore`.
+- Not read: Codex `.rules` and Gemini policies (phase D), Copilot's `allowed_models.txt` and `copilot-setup-steps.yml` (no agent rules), Gemini and Codex skills and Gemini commands (no permission fields).
+- Keys that are not about permissions are not read: `model`, `env`, `apiKeyHelper`, and others.
