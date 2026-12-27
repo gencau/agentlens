@@ -469,6 +469,7 @@ void to_json(json& j, const FilePermissions& permissions)
         {"rules", permissions.rules},
         {"modes", permissions.modes},
         {"hooks", permissions.hooks},
-        {"servers", permissions.servers}
+        {"servers", permissions.servers},
+        {"unread", permissions.unread}
     };
 }

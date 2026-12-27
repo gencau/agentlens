@@ -107,11 +107,12 @@ struct FilePermissions
     std::vector<AgentMode> modes;
     std::vector<HookCheck> hooks;
     std::vector<McpServer> servers;
+    std::vector<std::string> unread;        // what couldn't be read: "line 3: x = 1", "rule 2: no decision"
 };
 
-// Reads what a configuration file declares, from its text: the settings, ignore, hook
-// and MCP files of each agent, and the frontmatter of subagents, skills and commands.
-// Codex ".rules" files, Gemini policies and plugin files give nothing yet.
+// Reads what a configuration file declares, from its text: the settings, rules, policy,
+// ignore, hook and MCP files of each agent, and the frontmatter of subagents, skills and
+// commands. Plugin files give nothing.
 FilePermissions readPermissions(const ConfigFile& file, const std::string& text);
 
 // The tools of a frontmatter list, written as a YAML list, with commas, or with spaces.

@@ -15,8 +15,8 @@ The formats come from `methods/agent-permission-formats.md`. This note covers al
 - `permissions.cpp`: the enums' names, the helpers, the dispatch on `writtenFor`, and the JSON output.
 - One file per agent:
   - `permissions_claude.cpp`: `.claude/settings*.json`, and the frontmatter of agents, skills and commands.
-  - `permissions_codex.cpp`: `.codex/config.toml`, `.codex/hooks.json`, `.codex/agents/*.toml`.
-  - `permissions_gemini.cpp`: `.gemini/settings.json`, `.gemini/agents`, `.geminiignore`.
+  - `permissions_codex.cpp`: `.codex/config.toml`, `.codex/hooks.json`, `.codex/agents/*.toml`, `.codex/rules/*.rules`.
+  - `permissions_gemini.cpp`: `.gemini/settings.json`, `.gemini/policies/*.toml`, `.gemini/agents`, `.geminiignore`.
   - `permissions_cursor.cpp`: `.cursor/permissions.json`, `sandbox.json`, `cli.json`, `hooks.json`, `mcp.json`, `.cursor/agents`, `.cursorignore`.
   - `permissions_copilot.cpp`: `.github/copilot/settings*.json`, `.github/hooks`, `.github/agents` and `chatmodes`, `.github/prompts`, `.github/skills`, `.github/mcp.json`, `.vscode/mcp.json`.
   - `permissions_shared.cpp`: formats no single agent owns (`writtenFor` 0): `.mcp.json` and `.agents/skills`.
@@ -65,6 +65,20 @@ The readers were split by agent so that each file stays readable. Each one decid
 - **Mode values are text.** `AgentMode::value` is a string so that one field holds `"plan"`, `true` and `["docker"]` alike (a non-string value is its JSON).
 - **Nothing is assumed about a file's shape.** The files come from any repository. `valueAt` returns null for a missing key or a non-object, and entries of the wrong kind are skipped. Only a file that isn't valid in its format, or isn't an object, is `ok = false`.
 - **Plugin files and links are skipped.** A plugin's settings and agents apply only once the plugin is installed, which the repository doesn't say. A symlink's recorded text is the path it points to.
+- **Unread, not guessed.** `FilePermissions::unread` lists what a reader found but couldn't read: a Codex statement that isn't a literal call, a rule with an invalid argument, a Gemini rule without a decision. The page can then say that a file holds more than it shows.
+- **Codex `.rules`** are read with `starlark_parser` (see `parsers/agents/starlark_parser.md`).
+  - `prefix_rule` becomes a Shell rule whose pattern is its word list as JSON (`["gh","pr",["view","list"]]`): the same text as the Starlark list, with the alternatives kept.
+  - A missing `decision` is `allow`, with a note. An unknown decision makes the call unread: Codex rejects it too.
+  - `network_rule` becomes a Network rule on its host, and also takes `deny`.
+  - `host_executable` becomes a mode: it says which absolute paths a command name's rules cover.
+  - `match` and `not_match` are examples Codex checks at load time, so they are skipped.
+  - Arguments without a name are reported, since every documented rule names them.
+- **Gemini policies** (`[[rule]]` tables) are all NoEffect: loading is disabled in Gemini's docs and source.
+  - One rule per tool, or per tool and `commandPrefix`, written `run_shell_command(git status)` as in Gemini's own `tools.allowed`.
+  - `mcpName` with `toolName` gives Gemini's wildcard tool names (`mcp_github_delete_repo`, `mcp_github_*`, `mcp_*`).
+  - A `deny` with no `commandPrefix`, `commandRegex` or `argsPattern` is Availability, since Gemini then hides the tool. Otherwise it is Permission.
+  - `priority`, `modes`, `interactive`, `subagent` and the regular expressions go into the note. There's no field for them in the shared record, and nothing to settle while the rules have no effect.
+  - A `[[rules]]` table (written in one docs page) is reported: the schema reads only `[[rule]]`.
 - **Both shapes of Codex's `network.domains`** are read, a table with `allow`/`deny` lists and a domain → `"allow"`/`"deny"` table, because the docs don't show the exact shape.
 
 ## Limits
@@ -75,5 +89,5 @@ The readers were split by agent so that each file stays readable. Each one decid
 - Codex MCP approval modes (`auto`, `prompt`, `writes`, `approve`) are kept as modes, not rules, because the docs don't define them.
 - A Claude pattern applied by Copilot (from `.claude/skills` or `.claude/commands`) is kept in Claude's syntax. Whether Copilot matches it the same way is not documented.
 - What one file does to another is left to the handler: `disabledMcpjsonServers` turning off a server of `.mcp.json`, or `respectGeminiIgnore: false` turning off `.geminiignore`.
-- Not read: Codex `.rules` and Gemini policies (phase D), Copilot's `allowed_models.txt` and `copilot-setup-steps.yml` (no agent rules), Gemini and Codex skills and Gemini commands (no permission fields).
+- Not read: Copilot's `allowed_models.txt` and `copilot-setup-steps.yml` (no agent rules), Gemini and Codex skills and Gemini commands (no permission fields).
 - Keys that are not about permissions are not read: `model`, `env`, `apiKeyHelper`, and others.

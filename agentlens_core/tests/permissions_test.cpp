@@ -610,3 +610,116 @@ TEST(PermissionsTest, ToJsonListsTheAgentsItAppliesTo)
     EXPECT_EQ(j["dialect"], "");
     EXPECT_EQ(j["remote"], true);
 }
+
+// ---- Codex .rules ----
+
+TEST(PermissionsTest, CodexRulesBecomeShellAndNetworkRules)
+{
+    const std::string text = R"star(
+prefix_rule(pattern = ["gh", "pr", ["view", "list"]], decision = "prompt", justification = "needs a look")
+prefix_rule(pattern = ["git", "status"])
+prefix_rule(pattern = ["rm", "-rf"], decision = "forbidden")
+network_rule(host = "evil.example", protocol = "https", decision = "deny")
+host_executable(name = "git", paths = ["/usr/bin/git"])
+prefix_rule(pattern = [], decision = "allow")
+prefix_rule(pattern = ["ls"], decision = "maybe")
+define_rule(x = 1)
+x = 2
+)star";
+    const FilePermissions result = readPermissions(agentFile(".codex/rules/default.rules", ConfigType::Settings, Agent::Codex),
+                                                   text);
+    ASSERT_EQ(result.rules.size(), 4u);
+
+    const PermissionRule view = ruleFor(result, R"(["gh","pr",["view","list"]])");
+    EXPECT_EQ(view.decision, Decision::Ask);
+    EXPECT_EQ(view.target, Target::Shell);
+    EXPECT_EQ(view.status, RuleStatus::NeedsTrust);
+    EXPECT_EQ(view.note, "rules are experimental; needs a look");
+
+    const PermissionRule status = ruleFor(result, R"(["git","status"])");
+    EXPECT_EQ(status.decision, Decision::Allow);
+    EXPECT_EQ(status.note, "rules are experimental; no decision: allow");
+
+    EXPECT_EQ(ruleFor(result, R"(["rm","-rf"])").decision, Decision::Deny);
+    const PermissionRule host = ruleFor(result, "evil.example");
+    EXPECT_EQ(host.decision, Decision::Deny);
+    EXPECT_EQ(host.target, Target::Network);
+
+    ASSERT_EQ(result.modes.size(), 1u);
+    EXPECT_EQ(result.modes[0].key, "host_executable(git)");
+    EXPECT_EQ(result.modes[0].value, R"(["/usr/bin/git"])");
+
+    EXPECT_EQ(result.unread, (std::vector<std::string>{"line 7: prefix_rule with a missing or invalid argument",
+                                                       "line 8: prefix_rule with a missing or invalid argument",
+                                                       "line 9: unknown function define_rule",
+                                                       "line 10: x = 2"}));
+}
+
+// ---- Gemini policies ----
+
+TEST(PermissionsTest, GeminiPoliciesHaveNoEffectYet)
+{
+    const std::string text = R"toml(
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = ["git status", "git diff"]
+decision = "allow"
+priority = 100
+
+[[rule]]
+toolName = "web_fetch"
+decision = "deny"
+priority = 500
+modes = ["plan"]
+
+[[rule]]
+mcpName = "github"
+toolName = "delete_repo"
+decision = "ask_user"
+priority = 10
+
+[[rule]]
+toolName = "write_file"
+argsPattern = '"file_path":".*\.env"'
+decision = "deny"
+priority = 900
+
+[[rule]]
+toolName = "read_file"
+priority = 1
+
+[[rule]]
+decision = "allow"
+priority = 1
+)toml";
+    const FilePermissions result = readPermissions(agentFile(".gemini/policies/team.toml", ConfigType::Settings, Agent::Gemini),
+                                                   text);
+    ASSERT_TRUE(result.ok);
+    ASSERT_EQ(result.rules.size(), 5u);
+    for (const PermissionRule& rule : result.rules)
+        EXPECT_EQ(rule.status, RuleStatus::NoEffect) << rule.pattern;
+
+    const PermissionRule git = ruleFor(result, "run_shell_command(git status)");
+    EXPECT_EQ(git.target, Target::Shell);
+    EXPECT_EQ(git.effect, Effect::Permission);
+    EXPECT_EQ(git.note, "Gemini doesn't load a project's policies yet; priority 100");
+    EXPECT_EQ(ruleFor(result, "run_shell_command(git diff)").decision, Decision::Allow);
+
+    const PermissionRule fetch = ruleFor(result, "web_fetch");
+    EXPECT_EQ(fetch.decision, Decision::Deny);
+    EXPECT_EQ(fetch.effect, Effect::Availability);   // a plain deny hides the tool
+    EXPECT_EQ(fetch.note, "Gemini doesn't load a project's policies yet; priority 500; only in mode plan");
+
+    const PermissionRule github = ruleFor(result, "mcp_github_delete_repo");
+    EXPECT_EQ(github.decision, Decision::Ask);
+    EXPECT_EQ(github.target, Target::Mcp);
+
+    const PermissionRule env = ruleFor(result, "write_file");
+    EXPECT_EQ(env.effect, Effect::Permission);       // narrowed by its arguments
+    EXPECT_NE(env.note.find("arguments match"), std::string::npos);
+
+    EXPECT_EQ(result.unread, (std::vector<std::string>{"rule 5: no valid decision", "rule 6: no toolName or mcpName"}));
+
+    // Not in a policies folder: a TOML file there is not a policy.
+    EXPECT_TRUE(readPermissions(agentFile(".gemini/commands/x.toml", ConfigType::Command, Agent::Gemini), text).rules.empty());
+}

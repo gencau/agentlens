@@ -1,13 +1,16 @@
 #include "permission_readers.h"
+#include "../parsers/starlark_parser.h"
+#include "../../utils/string_utils.h"
 
 using nlohmann::json;
 
-// Codex: .codex/config.toml, .codex/hooks.json and the custom agents of .codex/agents.
-// The .rules files come later (Starlark). Codex reads a project's .codex folder only once
-// the user trusts the project, so everything here is NeedsTrust.
+// Codex: .codex/config.toml, .codex/hooks.json, the custom agents of .codex/agents and the
+// command rules of .codex/rules. Codex reads a project's .codex folder only once the user
+// trusts the project, so everything here is NeedsTrust.
 
 static const char* const TRUST_NOTE = "Codex reads the project's .codex folder once the user trusts it";
 static const char* const AGENT_OVERRIDE_NOTE = "a custom agent can't override the session's setting";
+static const char* const RULES_NOTE = "rules are experimental";
 
 // approval_policy, with a note on the values Codex no longer takes.
 static void addApprovalPolicy(FilePermissions& result, const AgentMode& base, const json& document)
@@ -251,8 +254,155 @@ static FilePermissions readAgent(const std::string& source, const json& agent)
     return result;
 }
 
+// ---- .rules files ----------------------------------------------------------------------
+
+// note, with more added after a semicolon: ("a", "b") -> "a; b".
+static std::string withNote(const std::string& note, const std::string& more)
+{
+    return note.empty() ? more : note + "; " + more;
+}
+
+// A rule's decision: "allow" -> Allow, "prompt" -> Ask, "forbidden" -> Deny. A missing
+// decision is allow. A network_rule also takes "deny". False for anything else.
+static bool readDecision(const json& value, bool network, Decision& decision)
+{
+    if (value.is_null() || value == "allow")
+        decision = Decision::Allow;
+    else if (value == "prompt")
+        decision = Decision::Ask;
+    else if (value == "forbidden" || (network && value == "deny"))
+        decision = Decision::Deny;
+    else
+        return false;
+    return true;
+}
+
+// A prefix_rule pattern: a non-empty list of words, each a string or a list of strings
+// (alternatives). ["gh", "pr", ["view", "list"]]
+static bool isCommandPattern(const json& pattern)
+{
+    if (!pattern.is_array() || pattern.empty())
+        return false;
+    for (const json& word : pattern)
+    {
+        if (word.is_array())
+        {
+            if (word.empty() || stringsOf(word).size() != word.size())
+                return false;
+        }
+        else if (!word.is_string())
+            return false;
+    }
+    return true;
+}
+
+// prefix_rule(pattern = [...], decision = "prompt", justification = "...")
+static bool addPrefixRule(FilePermissions& result, const PermissionRule& base, const StarlarkCall& call)
+{
+    const json pattern = valueAt(call.keywords, "pattern");
+    const json decision = valueAt(call.keywords, "decision");
+    PermissionRule rule = base;
+    if (!isCommandPattern(pattern) || !readDecision(decision, false, rule.decision))
+        return false;
+    rule.key = "prefix_rule";
+    rule.target = Target::Shell;
+    rule.pattern = pattern.dump();
+    if (decision.is_null())
+        rule.note = withNote(rule.note, "no decision: allow");
+    const json justification = valueAt(call.keywords, "justification");
+    if (justification.is_string())
+        rule.note = withNote(rule.note, justification.get<std::string>());
+    result.rules.push_back(rule);
+    return true;
+}
+
+// network_rule(host = "api.github.com", protocol = "https", decision = "allow")
+static bool addNetworkRule(FilePermissions& result, const PermissionRule& base, const StarlarkCall& call)
+{
+    const json host = valueAt(call.keywords, "host");
+    const json decision = valueAt(call.keywords, "decision");
+    PermissionRule rule = base;
+    if (!host.is_string() || !readDecision(decision, true, rule.decision))
+        return false;
+    rule.key = "network_rule";
+    rule.target = Target::Network;
+    rule.pattern = host.get<std::string>();
+    const json protocol = valueAt(call.keywords, "protocol");
+    if (protocol.is_string())
+        rule.note = withNote(rule.note, "protocol " + protocol.get<std::string>());
+    const json justification = valueAt(call.keywords, "justification");
+    if (justification.is_string())
+        rule.note = withNote(rule.note, justification.get<std::string>());
+    result.rules.push_back(rule);
+    return true;
+}
+
+// host_executable(name = "git", paths = ["/usr/bin/git"]): the absolute paths that the
+// rules for a command name also apply to.
+static bool addHostExecutable(FilePermissions& result, const AgentMode& base, const StarlarkCall& call)
+{
+    const json name = valueAt(call.keywords, "name");
+    const json paths = valueAt(call.keywords, "paths");
+    if (!name.is_string() || !paths.is_array())
+        return false;
+    AgentMode mode = base;
+    mode.key = "host_executable(" + name.get<std::string>() + ")";
+    mode.value = paths.dump();
+    result.modes.push_back(mode);
+    return true;
+}
+
+static FilePermissions readRules(const std::string& source, const std::string& text)
+{
+    FilePermissions result;
+    PermissionRule rule;
+    rule.source = source;
+    rule.dialect = Agent::Codex;
+    rule.appliesTo = Agent::Codex;
+    rule.status = RuleStatus::NeedsTrust;
+    rule.note = RULES_NOTE;
+
+    AgentMode mode;
+    mode.source = source;
+    mode.dialect = Agent::Codex;
+    mode.appliesTo = Agent::Codex;
+    mode.status = RuleStatus::NeedsTrust;
+    mode.note = RULES_NOTE;
+
+    const StarlarkFile file = readStarlarkCalls(text);
+    for (const StarlarkCall& call : file.calls)
+    {
+        const std::string where = "line " + std::to_string(call.line) + ": ";
+        if (!call.positional.empty())
+        {
+            result.unread.push_back(where + call.function + " with arguments that have no name");
+            continue;
+        }
+        bool read = false;
+        if (call.function == "prefix_rule")
+            read = addPrefixRule(result, rule, call);
+        else if (call.function == "network_rule")
+            read = addNetworkRule(result, rule, call);
+        else if (call.function == "host_executable")
+            read = addHostExecutable(result, mode, call);
+        else
+        {
+            result.unread.push_back(where + "unknown function " + call.function);
+            continue;
+        }
+        if (!read)
+            result.unread.push_back(where + call.function + " with a missing or invalid argument");
+    }
+    for (const StarlarkStatement& statement : file.unread)
+        result.unread.push_back("line " + std::to_string(statement.line) + ": " + statement.text);
+    return result;
+}
+
 FilePermissions readCodexPermissions(const ConfigFile& file, const std::string& text)
 {
+    if (file.getType() == ConfigType::Settings && endsWith(file.getFilename(), ".rules"))
+        return readRules(file.getPath().generic_string(), text);
+
     const std::string source = file.getPath().generic_string();
     const std::string name = file.getFilename();
     const ConfigType type = file.getType();

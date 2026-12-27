@@ -14,6 +14,7 @@ add_library(agentlens_core
     parsers/toml_parser.cpp
     parsers/frontmatter.cpp
     parsers/config_data.cpp
+    parsers/starlark_parser.cpp
     analytics/structure.cpp
     analytics/permissions.cpp
     analytics/permissions_claude.cpp

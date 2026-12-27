@@ -84,7 +84,7 @@ Context files in one folder that give different agents the same instructions, an
 
 Not shown on the page yet: the frontmatter and JSON, TOML and YAML content of configuration files, read for analyses to come.
 
-- **Format from the extension.** `.md`/`.mdc` give their frontmatter, `.json`, `.toml`, `.yml`/`.yaml` their content. Codex `.rules` files (Starlark) and `.cursorignore` are not read.
+- **Format from the extension.** `.md`/`.mdc` give their frontmatter, `.json`, `.toml`, `.yml`/`.yaml` their content. Codex `.rules` files (Starlark) and the ignore files are read only by the permissions readers.
 - **Frontmatter that isn't valid YAML** (Cursor's unquoted `globs: *.ts`) is read line by line: top-level `key: value` lines and `- item` lists only, without nested fields.
 - **YAML values are typed as YAML reads them**: an unquoted `1.10` is the number 1.1. Infinity, NaN and integers beyond 64 bits stay text.
 - **YAML values longer than 64 characters are always text**, never numbers.
@@ -95,7 +95,9 @@ Not shown on the page yet: the frontmatter and JSON, TOML and YAML content of co
 
 Not shown on the page yet: what configuration files allow, ask about or deny.
 
-- **Read so far**: the settings, ignore, hook and MCP files of Claude Code, Codex, Gemini CLI, Cursor and Copilot, and the frontmatter of their subagents, skills and commands. Codex `.rules` files and Gemini policies are not read yet.
+- **Read**: the settings, rules, policy, ignore, hook and MCP files of Claude Code, Codex, Gemini CLI, Cursor and Copilot, and the frontmatter of their subagents, skills and commands.
+- **Codex `.rules` files are not run**: only top-level calls with literal arguments are read. Variables, loops, functions and `load` are listed as unread, with their line.
+- **Gemini policies are shown as having no effect**: Gemini doesn't load a project's policies yet. Their priorities are kept in a note, not used to settle conflicts.
 - **Plugin files are not read**: they apply only once the plugin is installed.
 - **Patterns are kept as written**, in their agent's syntax, not translated into a common one. A Claude pattern that Copilot also applies (from `.claude/skills` or `.claude/commands`) is assumed to mean the same to Copilot.
 - **Hooks**: only their event, matcher, condition and command are known; what they block is decided by their script.
@@ -129,6 +131,7 @@ Not shown on the page yet: what configuration files allow, ask about or deny.
 | Values in one YAML document | 100,000 | `MAX_VALUES`, `agentlens_core/parsers/yaml_parser.cpp` |
 | Nesting in one YAML document | 64 | `MAX_DEPTH`, `agentlens_core/parsers/yaml_parser.cpp` |
 | Longest YAML value read as a number | 64 characters | `MAX_NUMBER_LENGTH`, `agentlens_core/parsers/yaml_parser.cpp` |
+| Nesting in a Starlark call's arguments | 64 | `MAX_DEPTH`, `agentlens_core/parsers/starlark_parser.cpp` |
 | Unclassified headings listed | 40 | `MAX_UNCLASSIFIED`, `handlers/topics_handler.cpp` |
 | Deepest heading for topics | H3 | `MAX_TOPIC_LEVEL`, `analytics/topics.h` |
 | Largest file treated as a pointer | 150 bytes | `POINTER_MAX_SIZE`, `analytics/drift.h` |

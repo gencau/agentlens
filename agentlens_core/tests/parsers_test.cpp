@@ -1,6 +1,7 @@
 #include "../parsers/config_data.h"
 #include "../parsers/frontmatter.h"
 #include "../parsers/json_parser.h"
+#include "../parsers/starlark_parser.h"
 #include "../parsers/toml_parser.h"
 #include "../parsers/yaml_parser.h"
 
@@ -216,4 +217,68 @@ TEST(ParsersTest, ReadConfigData)
     const ConfigData rules = readConfigData(".codex/rules/default.rules", "prefix_rule(...)");
     EXPECT_EQ(rules.format, DataFormat::None);
     EXPECT_TRUE(rules.data.is_null());
+}
+
+// ---- Starlark ----
+
+TEST(ParsersTest, StarlarkCallsWithLiteralArgumentsAreRead)
+{
+    const std::string text = R"star(# Codex rules
+prefix_rule(
+    pattern = ["gh", "pr", ["view", "list"]],   # alternatives
+    decision = "prompt",
+    justification = 'Viewing PRs needs approval',
+)
+
+network_rule(host="api.github.com", protocol="https", decision="allow"); host_executable(name = "git", paths = ["/usr/bin/git"])
+prefix_rule(pattern = ["rm", "-rf"], decision = "forbidden", canonical_matching = True, limit = -1, extra = None)
+)star";
+    const StarlarkFile file = readStarlarkCalls(text);
+    ASSERT_EQ(file.calls.size(), 2u);
+
+    EXPECT_EQ(file.calls[0].function, "prefix_rule");
+    EXPECT_EQ(file.calls[0].line, 2);
+    EXPECT_EQ(file.calls[0].keywords["pattern"], json::parse(R"(["gh", "pr", ["view", "list"]])"));
+    EXPECT_EQ(file.calls[0].keywords["justification"], "Viewing PRs needs approval");
+
+    EXPECT_EQ(file.calls[1].line, 9);
+    EXPECT_EQ(file.calls[1].keywords["canonical_matching"], true);
+    EXPECT_EQ(file.calls[1].keywords["limit"], -1);
+    EXPECT_TRUE(file.calls[1].keywords["extra"].is_null());
+
+    ASSERT_EQ(file.unread.size(), 1u);     // two calls on one line are not read
+    EXPECT_EQ(file.unread[0].line, 8);
+}
+
+TEST(ParsersTest, StarlarkStatementsThatArentLiteralCallsAreReported)
+{
+    const std::string text = "load(\"//x.star\", \"helper\")\n"
+                             "GIT = \"git\"\n"
+                             "prefix_rule(pattern = [GIT, \"push\"])\n"
+                             "for word in [\"a\", \"b\"]:\n"
+                             "    prefix_rule(pattern = [\"a\"])\n"
+                             "prefix_rule(pattern = [\"ls\"], decision = \"allow\" + \"\")\n"
+                             "prefix_rule(pattern = [r\"\\d+\", \"x\\d\"])\n"
+                             "prefix_rule(pattern = [\"unclosed\"\n"
+                             "prefix_rule(pattern = [\"swallowed\"])\n";
+    const StarlarkFile file = readStarlarkCalls(text);
+    ASSERT_EQ(file.calls.size(), 2u);
+    EXPECT_EQ(file.calls[0].function, "load");     // a literal call: what to do with it is the caller's choice
+    EXPECT_EQ(file.calls[1].line, 7);
+    EXPECT_EQ(file.calls[1].keywords["pattern"], json::parse(R"(["\\d+", "x\\d"])"));
+
+    std::vector<int> lines;
+    for (const StarlarkStatement& statement : file.unread)
+        lines.push_back(statement.line);
+    // Line 5 is inside the loop; line 8 leaves a bracket open, which takes in line 9.
+    EXPECT_EQ(lines, (std::vector<int>{2, 3, 4, 5, 6, 8}));
+    EXPECT_EQ(file.unread[0].text, "GIT = \"git\"");
+}
+
+TEST(ParsersTest, StarlarkDeepNestingIsNotRead)
+{
+    std::string text = "prefix_rule(pattern = " + std::string(100, '[') + std::string(100, ']') + ")\n";
+    const StarlarkFile file = readStarlarkCalls(text);
+    EXPECT_TRUE(file.calls.empty());
+    EXPECT_EQ(file.unread.size(), 1u);
 }
