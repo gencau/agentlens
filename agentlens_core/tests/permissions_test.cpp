@@ -779,3 +779,173 @@ TEST(PermissionsTest, RespectGeminiIgnoreFalseTurnsTheIgnoreFileOff)
     EXPECT_EQ(combined.rules[0].status, RuleStatus::NoEffect);
     EXPECT_EQ(combined.rules[0].note, "turned off by respectGeminiIgnore in .gemini/settings.json");
 }
+
+// ---- Comparing rules ----
+
+namespace
+{
+// A rule with the given target, pattern and key, and its subject.
+PermissionRule subjectRule(Target target, const std::string& pattern, const std::string& key = "permissions.deny",
+                           Agents dialect = Agent::Claude)
+{
+    PermissionRule rule;
+    rule.target = target;
+    rule.pattern = pattern;
+    rule.key = key;
+    rule.dialect = dialect;
+    rule.subject = ruleSubject(rule);
+    return rule;
+}
+
+// The subject values of a rule.
+std::vector<std::string> valuesOf(Target target, const std::string& pattern, const std::string& key = "permissions.deny",
+                                  Agents dialect = Agent::Claude)
+{
+    return subjectRule(target, pattern, key, dialect).subject.values;
+}
+
+using Values = std::vector<std::string>;
+}
+
+TEST(PermissionsTest, ShellSubjectsAreCommandPrefixes)
+{
+    EXPECT_EQ(valuesOf(Target::Shell, "Bash(git push:*)"), Values{"git push *"});
+    EXPECT_EQ(valuesOf(Target::Shell, "Bash(git push *)"), Values{"git push *"});
+    EXPECT_EQ(valuesOf(Target::Shell, "Bash(npm test)"), Values{"npm test"});
+    EXPECT_EQ(valuesOf(Target::Shell, "Bash"), Values{"*"});
+    EXPECT_EQ(valuesOf(Target::Shell, "shell(git:*)", "allowed-tools", Agent::Copilot), Values{"git *"});
+    EXPECT_EQ(valuesOf(Target::Shell, "run_shell_command(git)", "tools.allowed", Agent::Gemini), Values{"git *"});
+    EXPECT_EQ(valuesOf(Target::Shell, "npm:install*", "terminalAllowlist", Agent::Cursor), Values{"npm install*"});
+    EXPECT_EQ(valuesOf(Target::Shell, "git", "terminalAllowlist", Agent::Cursor), Values{"git *"});
+    EXPECT_EQ(valuesOf(Target::Shell, R"(["gh","pr",["view","list"]])", "prefix_rule", Agent::Codex),
+              (Values{"gh pr view *", "gh pr list *"}));
+}
+
+TEST(PermissionsTest, FileNetworkAndMcpSubjectsShareOneForm)
+{
+    const PermissionRule read = subjectRule(Target::File, "Read(./.env)");
+    EXPECT_EQ(read.subject.action, "read");
+    EXPECT_EQ(read.subject.values, Values{".env"});
+    EXPECT_EQ(subjectRule(Target::File, "Edit(src/**)").subject.action, "write");
+    EXPECT_EQ(subjectRule(Target::File, "Read").subject.values, Values{"*"});
+    EXPECT_EQ(subjectRule(Target::File, "Grep").subject.values, Values{"grep"});
+
+    const PermissionRule ignored = subjectRule(Target::File, "**/.env", ".cursorignore", Agent::Cursor);
+    EXPECT_EQ(ignored.subject.action, "");
+    EXPECT_EQ(ignored.subject.values, Values{".env"});
+    EXPECT_TRUE(valuesOf(Target::File, "!.env.example", ".cursorignore", Agent::Cursor).empty());
+    EXPECT_EQ(subjectRule(Target::File, "~/.cache/uv", "sandbox_workspace_write.writable_roots", Agent::Codex)
+                  .subject.action, "write");
+
+    const PermissionRule fetch = subjectRule(Target::Network, "WebFetch(domain:Docs.GitHub.com)");
+    EXPECT_EQ(fetch.subject.action, "fetch");
+    EXPECT_EQ(fetch.subject.values, Values{"docs.github.com"});
+    EXPECT_EQ(valuesOf(Target::Network, "https://x.com/path", "deniedUrls", Agent::Copilot), Values{"x.com"});
+
+    EXPECT_EQ(valuesOf(Target::Mcp, "mcp__github__create_issue"), Values{"github/create_issue"});
+    EXPECT_EQ(valuesOf(Target::Mcp, "mcp__github"), Values{"github/*"});
+    EXPECT_EQ(valuesOf(Target::Mcp, "mcp_github_*", "tools.exclude", Agent::Gemini), Values{"github/*"});
+    EXPECT_EQ(valuesOf(Target::Mcp, "github/*", "tools", Agent::Copilot), Values{"github/*"});
+    EXPECT_EQ(valuesOf(Target::Mcp, "github:*", "mcpAllowlist", Agent::Cursor), Values{"github/*"});
+    EXPECT_EQ(valuesOf(Target::Mcp, "github", "disabledMcpServers", Agent::Copilot), Values{"github/*"});
+    EXPECT_EQ(valuesOf(Target::Mcp, "create", "mcp_servers.github.enabled_tools", Agent::Codex), Values{"github/create"});
+}
+
+TEST(PermissionsTest, WiderSubjectsCoverNarrowerOnes)
+{
+    EXPECT_TRUE(subjectCovers(subjectRule(Target::Shell, "Bash"), subjectRule(Target::Shell, "Bash(npm test)")));
+    EXPECT_TRUE(subjectCovers(subjectRule(Target::Shell, "Bash(git:*)"), subjectRule(Target::Shell, "Bash(git push:*)")));
+    EXPECT_TRUE(subjectCovers(subjectRule(Target::Shell, "Bash(git:*)"), subjectRule(Target::Shell, "Bash(git)")));
+    EXPECT_FALSE(subjectCovers(subjectRule(Target::Shell, "Bash(git:*)"), subjectRule(Target::Shell, "Bash(gitk)")));
+    EXPECT_FALSE(subjectCovers(subjectRule(Target::Shell, "Bash(git push)"),
+                               subjectRule(Target::Shell, "Bash(git push --force)")));
+
+    EXPECT_TRUE(subjectCovers(subjectRule(Target::File, "Read(src/**)"), subjectRule(Target::File, "Read(src/a.ts)")));
+    EXPECT_FALSE(subjectCovers(subjectRule(Target::File, "Read(.env)"), subjectRule(Target::File, "Edit(.env)")));
+    EXPECT_TRUE(subjectCovers(subjectRule(Target::File, "Read"), subjectRule(Target::File, "Grep")));
+    EXPECT_FALSE(subjectCovers(subjectRule(Target::File, "Grep"), subjectRule(Target::File, "Read")));
+    EXPECT_TRUE(subjectCovers(subjectRule(Target::File, ".env", ".cursorignore", Agent::Cursor),
+                              subjectRule(Target::File, "Edit(.env)")));
+
+    EXPECT_TRUE(subjectCovers(subjectRule(Target::Network, "*.x.com", "networkPolicy.deny", Agent::Cursor),
+                              subjectRule(Target::Network, "WebFetch(domain:a.x.com)")));
+    EXPECT_TRUE(subjectCovers(subjectRule(Target::Mcp, "mcp__github"), subjectRule(Target::Mcp, "mcp__github__create")));
+    EXPECT_TRUE(subjectCovers(subjectRule(Target::Tool, "*", "tools"), subjectRule(Target::Shell, "Bash(ls)")));
+    EXPECT_FALSE(subjectCovers(subjectRule(Target::Shell, "Bash(ls)"), subjectRule(Target::Tool, "*", "tools")));
+}
+
+TEST(PermissionsTest, StricterRulesCoverOthersForTheAgentsTheyShare)
+{
+    const FilePermissions settings = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings), R"json({
+        "permissions": {"allow": ["Bash(git push --force)", "Read"], "ask": ["Bash(git push:*)"], "deny": ["Bash"]}
+    })json");
+    const FilePermissions skill = readPermissions(claudeFile(".claude/skills/test/SKILL.md", ConfigType::Skill),
+        "---\nallowed-tools: Bash(npm test) Read\ndisallowed-tools: Grep\n---\nRun the tests.\n");
+    const FilePermissions agent = readPermissions(claudeFile(".claude/agents/finder.md", ConfigType::Subagent),
+        "---\ntools: Grep, Read\n---\nFind things.\n");
+    const RepoPermissions combined = combinePermissions({settings, skill, agent});
+
+    // "covered pattern <- stricter pattern" for each conflict.
+    std::vector<std::string> found;
+    for (const PermissionConflict& conflict : combined.conflicts)
+        found.push_back(combined.rules[conflict.covered].pattern + " <- " + combined.rules[conflict.stricter].pattern);
+    EXPECT_EQ(found, (std::vector<std::string>{"Bash(git push --force) <- Bash", "Bash(git push:*) <- Bash",
+                                               "Bash(npm test) <- Bash"}));
+
+    // The skill's rule applies to Claude and Copilot, the settings' deny to Claude only.
+    EXPECT_EQ(combined.conflicts[2].agents, Agent::Claude);
+    // The skill's disallowed Grep stays within the skill: the subagent's Grep is not covered.
+    EXPECT_FALSE(combined.conflictsCut);
+}
+
+TEST(PermissionsTest, DifferencesShowWhatAgentsDecideAlikeOrNot)
+{
+    const FilePermissions claude = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings),
+        R"json({"permissions": {"deny": ["Read(./.env)"]}})json");
+    const FilePermissions cursor = readPermissions(agentFile(".cursorignore", ConfigType::Settings, Agent::Cursor),
+        "**/.env\n!.env.example\n");
+    const FilePermissions codex = readPermissions(agentFile(".codex/config.toml", ConfigType::Settings, Agent::Codex),
+        "[sandbox_workspace_write]\nwritable_roots = [\"~/.cache/uv\"]\n");
+    const RepoPermissions combined = combinePermissions({claude, cursor, codex});
+
+    EXPECT_EQ(combined.agents, Agent::Claude | Agent::Codex | Agent::Cursor);
+    ASSERT_EQ(combined.differences.size(), 2u);
+    const AgentDifference& env = combined.differences[0];
+    EXPECT_EQ(env.target, Target::File);
+    EXPECT_EQ(env.subject, ".env");
+    EXPECT_EQ(env.denied, Agent::Claude | Agent::Cursor);
+    EXPECT_EQ(env.none, Agent::Codex);
+    EXPECT_EQ(env.rules.size(), 2u);
+
+    const AgentDifference& roots = combined.differences[1];
+    EXPECT_EQ(roots.subject, "~/.cache/uv");
+    EXPECT_EQ(roots.allowed, Agent::Codex);
+    EXPECT_EQ(roots.none, Agent::Claude | Agent::Cursor);
+
+    // A single agent has nothing to differ from.
+    EXPECT_TRUE(combinePermissions({claude}).differences.empty());
+}
+
+TEST(PermissionsTest, FileDifferencesShowAgentsThatGetOtherRules)
+{
+    const FilePermissions limited = readPermissions(claudeFile(".claude/agents/finder.md", ConfigType::Subagent),
+        "---\ntools: Read\n---\nFind things.\n");
+    const FilePermissions open = readPermissions(claudeFile(".claude/agents/plain.md", ConfigType::Subagent), "Help.\n");
+    const RepoPermissions combined = combinePermissions({limited, open});
+
+    // Cursor ignores "tools"; with no tools field, every agent gets every tool alike.
+    ASSERT_EQ(combined.fileDifferences.size(), 1u);
+    const FileDifference& finder = combined.fileDifferences[0];
+    EXPECT_EQ(finder.source, ".claude/agents/finder.md");
+    ASSERT_EQ(finder.groups.size(), 2u);
+    EXPECT_EQ(finder.groups[0].agents, Agent::Claude | Agent::Copilot);
+    EXPECT_EQ(combined.rules[finder.groups[0].rules[0]].pattern, "Read");
+    EXPECT_EQ(finder.groups[1].agents, Agent::Cursor);
+    EXPECT_TRUE(combined.rules[finder.groups[1].rules[0]].implicit);
+
+    const json j = combined;
+    EXPECT_EQ(j["agents"], json::array({"Claude", "Copilot", "Cursor"}));
+    EXPECT_EQ(j["file_differences"][0]["groups"][1]["agents"], json::array({"Cursor"}));
+    EXPECT_EQ(j["rules"][0]["subjects"], json::array({"*"}));
+    EXPECT_EQ(j["rules"][0]["action"], "read");
+}

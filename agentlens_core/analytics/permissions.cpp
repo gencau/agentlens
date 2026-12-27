@@ -463,6 +463,9 @@ RepoPermissions combinePermissions(const std::vector<FilePermissions>& files)
     }
     markMcpServersTurnedOff(combined);
     applyRespectGeminiIgnore(combined);
+    for (PermissionRule& rule : combined.rules)
+        rule.subject = ruleSubject(rule);
+    compareRules(combined);
     return combined;
 }
 
@@ -498,7 +501,9 @@ void to_json(json& j, const PermissionRule& rule)
         {"pattern", rule.pattern},
         {"implicit", rule.implicit},
         {"status", toString(rule.status)},
-        {"note", rule.note}
+        {"note", rule.note},
+        {"action", rule.subject.action},
+        {"subjects", rule.subject.values}
     };
 }
 
@@ -560,12 +565,55 @@ void to_json(json& j, const FilePermissions& permissions)
     };
 }
 
+void to_json(json& j, const PermissionConflict& conflict)
+{
+    j = json{
+        {"stricter", conflict.stricter},
+        {"covered", conflict.covered},
+        {"agents", agentList(conflict.agents)}
+    };
+}
+
+void to_json(json& j, const AgentDifference& difference)
+{
+    j = json{
+        {"target", toString(difference.target)},
+        {"subject", difference.subject},
+        {"denied", agentList(difference.denied)},
+        {"asked", agentList(difference.asked)},
+        {"allowed", agentList(difference.allowed)},
+        {"none", agentList(difference.none)},
+        {"rules", difference.rules}
+    };
+}
+
+void to_json(json& j, const AgentGroup& group)
+{
+    j = json{
+        {"agents", agentList(group.agents)},
+        {"rules", group.rules}
+    };
+}
+
+void to_json(json& j, const FileDifference& difference)
+{
+    j = json{
+        {"source", difference.source},
+        {"groups", difference.groups}
+    };
+}
+
 void to_json(json& j, const RepoPermissions& permissions)
 {
     j = json{
         {"rules", permissions.rules},
         {"modes", permissions.modes},
         {"hooks", permissions.hooks},
-        {"servers", permissions.servers}
+        {"servers", permissions.servers},
+        {"agents", agentList(permissions.agents)},
+        {"conflicts", permissions.conflicts},
+        {"conflicts_cut", permissions.conflictsCut},
+        {"differences", permissions.differences},
+        {"file_differences", permissions.fileDifferences}
     };
 }

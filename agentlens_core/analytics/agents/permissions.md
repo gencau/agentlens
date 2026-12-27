@@ -20,6 +20,7 @@ The formats come from `methods/agent-permission-formats.md`. This note covers al
   - `permissions_cursor.cpp`: `.cursor/permissions.json`, `sandbox.json`, `cli.json`, `hooks.json`, `mcp.json`, `.cursor/agents`, `.cursorignore`.
   - `permissions_copilot.cpp`: `.github/copilot/settings*.json`, `.github/hooks`, `.github/agents` and `chatmodes`, `.github/prompts`, `.github/skills`, `.github/mcp.json`, `.vscode/mcp.json`.
   - `permissions_shared.cpp`: formats no single agent owns (`writtenFor` 0): `.mcp.json` and `.agents/skills`.
+- `permissions_compare.cpp`: each rule's subject in one form, and the comparisons made with it (conflicts, differences). See "Comparing rules" below.
 
 The readers were split by agent so that each file stays readable. Each one decides which of its agent's files it reads and returns an empty result for the others.
 
@@ -89,6 +90,33 @@ The readers were split by agent so that each file stays readable. Each one decid
 - `mayDeclarePermissions` says which files the handler reads: those of the types a reader handles. Plugin files and symlinks are left out.
 - **Both shapes of Codex's `network.domains`** are read, a table with `allow`/`deny` lists and a domain → `"allow"`/`"deny"` table, because the docs don't show the exact shape.
 
+## Comparing rules
+
+What stands out in a repository is rarely one rule. It is how rules relate: something denied for one agent and not another, or a rule that never applies because a stricter one covers it. Patterns stay as written (see above), so a second, comparable form is made for each rule: its `RuleSubject`. `combinePermissions` fills it in after the effects between files, then calls `compareRules`.
+
+- **Subjects** (`ruleSubject`): one or more values, plus an action for files (`read`, `write`, or `""` for both) and network (`fetch`, `search`).
+  - Shell: a command, with ` *` when it is a prefix. Claude's `Bash(git push:*)` and `Bash(git push *)`, Codex's `["git","push"]`, Gemini's `run_shell_command(git push)`, Copilot's `shell(git push:*)` and Cursor's `git push` all give `git push *`. Claude's `Bash(npm test)` stays exact. A bare shell tool (`Bash`) is `*`.
+  - Codex alternatives give one value each: `["gh","pr",["view","list"]]` gives `gh pr view *` and `gh pr list *`. That is why `values` is a list. Over `MAX_SUBJECT_VALUES` (32) values, the rule isn't compared, rather than producing a huge list.
+  - Files: `./.env`, `/.env` and `**/.env` all give `.env`, because in gitignore syntax a name without a slash matches at any depth. A bare `Read`, `Edit` or `Write` means every file (`*`), since Claude applies Read rules to Grep and Glob too. Other bare file tools (`Grep`) keep their name, so denying Grep doesn't cover Read.
+  - Network: the host in lowercase, without `domain:`, the scheme or the path.
+  - MCP: `server/tool`, from Claude's `mcp__s__t`, Gemini's `mcp_s_t` (split at the first `_`, so a server name with `_` is cut wrongly), Copilot's `s/t`, Cursor's `s:t`, and server names in lists (`s/*`).
+  - An ignore file's `!` line gets no subject: it only takes files back out of the lines above, so it isn't an allow worth comparing.
+- **Covering** (`subjectCovers`): equal values, `*`, a shell prefix that starts the other command at a word boundary (`git *` covers `git push *` but not `gitk`), a folder's `/**`, a `*.` host suffix, a server's `s/*`. A written or implicit `*` tool covers every target. An action covers its own and `""` covers both. Any other glob is only compared as text.
+- **Conflicts** (`findConflicts`): a rule that never applies, for some agents, because a stricter one covers it.
+  - The stricter decision wins: deny over ask over allow. That is how Claude (deny, then ask, then allow), Codex (the most restrictive match) and Copilot decide. Gemini's priorities only matter in policies, which have no effect.
+  - A tool list (Availability) is only covered by a deny: asking first is how listed tools work, not a conflict.
+  - A subagent's, skill's or command's rule only covers rules in its own file. A whole-agent rule covers everything.
+  - NoEffect rules take no part. A NeedsTrust allow covered by an active deny is still a conflict: once trusted, it still never applies.
+  - One conflict per covered rule, with its strictest cover. Several denies covering the same allow would only repeat it. At most `MAX_CONFLICTS` (500), with `conflictsCut`.
+  - A broad allow with a narrower deny (allow `git *`, deny `git push *`) is not a conflict: it is the usual way to carve something out, and both rules apply.
+  - Only ask and deny rules are tried as the stricter rule. There are usually few, so the search stays fast in a repository with hundreds of skills.
+- **Differences** (`findDifferences`): whole-agent rules grouped by target and subject value, kept when the repository's agents don't all decide the same way.
+  - "The repository's agents" are those any record applies to (`RepoPermissions::agents`). Agents that only read a context file aren't counted, because a column of "no rule" for every agent that reads AGENTS.md would make every rule a difference. With fewer than two agents there are no differences.
+  - Each agent gets its strictest decision in the group, or `none`.
+  - Groups are by exact value, so `.env` and `.env*` are different rows. File rules with different actions share a row, so Claude's `Read(./.env)` and Cursor's `.cursorignore` `.env` meet.
+- **File differences** (`findFileDifferences`): a subagent, skill or command file that gives its agents different rules, such as a `.claude/agents` file whose `tools` apply to Claude and Copilot while Cursor gets every tool. Agents are grouped by the exact rules they get from the file.
+- **Why in core, not in the page:** the matching has many cases per agent, and tests in C++ keep them right. The page only groups and words the results.
+
 ## Limits
 
 - `disallowedTools` with parentheses (`Bash(rm *)`) removes the whole tool in a Claude subagent, not only the commands named. It is kept as written, with a note.
@@ -98,3 +126,7 @@ The readers were split by agent so that each file stays readable. Each one decid
 - A Claude pattern applied by Copilot (from `.claude/skills` or `.claude/commands`) is kept in Claude's syntax. Whether Copilot matches it the same way is not documented.
 - Not read: Copilot's `allowed_models.txt` and `copilot-setup-steps.yml` (no agent rules), Gemini and Codex skills and Gemini commands (no permission fields).
 - Keys that are not about permissions are not read: `model`, `env`, `apiKeyHelper`, and others.
+- Comparisons are approximate:
+  - Claude's exact commands and Copilot's `shell(x)` without `:*` are taken as exact, Gemini's prefixes as word prefixes.
+  - Globs in the middle of a pattern are compared as text.
+  - Whether Copilot reads a Claude pattern the way Claude does is assumed, as above.

@@ -8,7 +8,8 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
 - **Size cap before parsing:** `MAX_PERMISSIONS_FILE_SIZE = 256 KiB`, the same value as references. Every file is parsed (JSON, TOML, YAML or Starlark), and configuration files are small, so a larger file is listed with `too_large` and not fetched. The size comes from the tree, so the cap applies before the text is downloaded.
 - **Snapshots saved without blob shas** get them from the tree, fetched at most once per request, as in topics and references.
 - **The reply:**
-  - `rules`, `modes`, `hooks`, `servers`: every file's records together, from `combinePermissions`. That applies what one file does to another: MCP servers turned off by a settings file, and `.geminiignore` turned off by `respectGeminiIgnore`. Each record keeps its `source`.
+  - `rules`, `modes`, `hooks`, `servers`: every file's records together, from `combinePermissions`. That applies what one file does to another: MCP servers turned off by a settings file, and `.geminiignore` turned off by `respectGeminiIgnore`. Each record keeps its `source`. Each rule also has `action` and `subjects`, its comparable form.
+  - `agents`, `conflicts` (with `conflicts_cut`), `differences` and `file_differences`: how the rules compare (see "Comparing rules" in the core note). They refer to rules by their index in `rules`, to keep the reply small.
   - `files`: one entry per file. Each has `path`, `link`, `type`, `written_for` and `read`, plus:
     - `too_large`;
     - once read, `ok` (valid in its format) and `unread` (what the reader couldn't read).
@@ -26,4 +27,5 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
 - `PERMISSIONS_VERSION` (permissions.json): raise it when a reader in `agentlens_core/analytics/permissions*.cpp`, `combinePermissions` or the reply changes.
   - 1: first version. It covers the five agents' settings, rules, policy, ignore, hook and MCP files and frontmatter.
   - 2: the notes on skills' and commands' `allowed-tools` and `disallowed-tools` no longer repeat what the rule says ("pre-approved while it runs"). The page labels these lines itself.
+  - 3: rules compared: `action` and `subjects` on each rule, and `agents`, `conflicts`, `conflicts_cut`, `differences`, `file_differences`.
 - `MAX_PERMISSIONS_FILE_SIZE = 256 KiB`: larger files are not read.

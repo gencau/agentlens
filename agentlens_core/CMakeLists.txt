@@ -22,7 +22,8 @@ add_library(agentlens_core
     analytics/permissions_gemini.cpp
     analytics/permissions_cursor.cpp
     analytics/permissions_copilot.cpp
-    analytics/permissions_shared.cpp)
+    analytics/permissions_shared.cpp
+    analytics/permissions_compare.cpp)
 target_include_directories(agentlens_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(agentlens_core PRIVATE -Wall -Wextra -Wpedantic)
 

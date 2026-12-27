@@ -34,6 +34,15 @@ std::string_view toString(Target target);
 std::string_view toString(RuleStatus status);
 std::string_view toString(Scope scope);
 
+// A rule's pattern in one form for every agent, so that rules of different agents can be compared.
+// Claude "Bash(git push:*)", Codex ["git","push"], Cursor "git push" -> values {"git push *"}
+// Claude "Read(./.env)", .cursorignore ".env" -> values {".env"}, action "read" and ""
+struct RuleSubject
+{
+    std::string action;                     // File: "read" or "write"; Network: "fetch" or "search"; "" for any
+    std::vector<std::string> values;        // empty if the pattern can't be compared
+};
+
 // One rule as written in a configuration file.
 // ".claude/settings.json" {"permissions": {"deny": ["Read(./.env)"]}}
 //     -> decision Deny, effect Permission, target File, key "permissions.deny", pattern "Read(./.env)"
@@ -51,6 +60,7 @@ struct PermissionRule
     bool implicit = false;                  // not written: what a missing field means
     RuleStatus status = RuleStatus::Active;
     std::string note;                       // why NeedsTrust or NoEffect, or what it means
+    RuleSubject subject;                    // set by combinePermissions
 };
 
 // A setting of the whole agent, or of a subagent: a permission mode, the sandbox.
@@ -112,13 +122,55 @@ struct FilePermissions
     std::vector<std::string> unread;        // what couldn't be read: "line 3: x = 1", "rule 2: no decision"
 };
 
-// Everything the files of a repository declare, together.
+// A rule that never applies, for some agents, because a stricter rule covers it.
+// "permissions.deny" "Bash" and a skill's "allowed-tools" "Bash(npm test)" -> the skill's rule is covered
+struct PermissionConflict
+{
+    size_t stricter = 0;                    // index in RepoPermissions::rules
+    size_t covered = 0;                     // index in RepoPermissions::rules
+    Agents agents = 0;                      // the agents for which the covered rule doesn't apply
+};
+
+// Rules for the whole agent about the same thing that the repository's agents don't decide alike.
+// .cursorignore ".env" in a repository read by Claude and Cursor -> denied Cursor, none Claude
+struct AgentDifference
+{
+    Target target = Target::Tool;
+    std::string subject;                    // one of the rules' subject values
+    Agents denied = 0;
+    Agents asked = 0;
+    Agents allowed = 0;
+    Agents none = 0;                        // the repository's agents with no such rule
+    std::vector<size_t> rules;              // indexes in RepoPermissions::rules
+};
+
+// Agents that get the same rules from a file.
+struct AgentGroup
+{
+    Agents agents = 0;
+    std::vector<size_t> rules;              // indexes in RepoPermissions::rules
+};
+
+// A subagent, skill or command file that gives its agents different rules.
+// ".claude/agents/x.md" tools Read -> Claude and Copilot {Read}, Cursor {every tool}
+struct FileDifference
+{
+    std::string source;
+    std::vector<AgentGroup> groups;         // two or more
+};
+
+// Everything the files of a repository declare, together, and how the rules compare.
 struct RepoPermissions
 {
     std::vector<PermissionRule> rules;
     std::vector<AgentMode> modes;
     std::vector<HookCheck> hooks;
     std::vector<McpServer> servers;
+    Agents agents = 0;                      // every agent a record applies to
+    std::vector<PermissionConflict> conflicts;
+    bool conflictsCut = false;              // true if there were more than MAX_CONFLICTS
+    std::vector<AgentDifference> differences;
+    std::vector<FileDifference> fileDifferences;
 };
 
 // True for the files readPermissions may find something in: settings, subagents, skills,
@@ -135,7 +187,26 @@ FilePermissions readPermissions(const ConfigFile& file, const std::string& text)
 //   disabledMcpServers, Gemini's mcp.excluded, Codex's enabled = false) gets disabledFor
 //   and disabledBy;
 // - Gemini's "context.fileFiltering.respectGeminiIgnore": false makes .geminiignore's rules NoEffect.
+// Then each rule gets its subject, and the rules are compared (conflicts, differences).
 RepoPermissions combinePermissions(const std::vector<FilePermissions>& files);
+
+// The most conflicts combinePermissions lists.
+constexpr size_t MAX_CONFLICTS = 500;
+// The most subject values of one rule: a Codex rule with more alternatives isn't compared.
+constexpr size_t MAX_SUBJECT_VALUES = 32;
+
+// The subject of a rule, from its target, pattern, key and dialect.
+// "Bash(git push:*)" -> {"", {"git push *"}}; "WebFetch(domain:x.com)" -> {"fetch", {"x.com"}};
+// "mcp__github__create_issue" -> {"", {"github/create_issue"}}; an ignore file's "!x" -> no values
+RuleSubject ruleSubject(const PermissionRule& rule);
+
+// True if the rule wider applies to everything covered does: same target (or wider is every
+// tool), a matching action, and each value of covered matched by a value of wider.
+// "Bash" covers "Bash(npm test)"; "git *" covers "git push *"; "src/**" covers "src/a.ts"
+bool subjectCovers(const PermissionRule& wider, const PermissionRule& covered);
+
+// The conflicts, differences and file differences of the rules; rules must have their subjects.
+void compareRules(RepoPermissions& combined);
 
 // The tools of a frontmatter list, written as a YAML list, with commas, or with spaces.
 // Spaces and commas inside parentheses belong to the tool.
@@ -153,4 +224,8 @@ void to_json(nlohmann::json& j, const AgentMode& mode);
 void to_json(nlohmann::json& j, const HookCheck& hook);
 void to_json(nlohmann::json& j, const McpServer& server);
 void to_json(nlohmann::json& j, const FilePermissions& permissions);
+void to_json(nlohmann::json& j, const PermissionConflict& conflict);
+void to_json(nlohmann::json& j, const AgentDifference& difference);
+void to_json(nlohmann::json& j, const AgentGroup& group);
+void to_json(nlohmann::json& j, const FileDifference& difference);
 void to_json(nlohmann::json& j, const RepoPermissions& permissions);
