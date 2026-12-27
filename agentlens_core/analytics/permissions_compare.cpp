@@ -407,50 +407,79 @@ static bool overrides(const PermissionRule& stricter, const PermissionRule& cove
     // A list of the tools that exist isn't an approval: asking first is how they work.
     if (covered.effect == Effect::Availability && stricter.decision != Decision::Deny)
         return false;
-    // A subagent's, skill's or command's rule only counts within its own file.
-    if (stricter.scope != Scope::Agent && stricter.source != covered.source)
-        return false;
-    return (stricter.appliesTo & covered.appliesTo) != 0 && subjectCovers(stricter, covered);
+    return subjectCovers(stricter, covered);
 }
 
-// One conflict for each covered rule, with its strictest cover (the first one found if tied).
-static void findConflicts(RepoPermissions& combined)
+// Wildcards over a whole target, a server's tools, or all arguments of a command.
+// A narrower prefix such as "git status *" doesn't grant every git subcommand.
+static bool isBroadGrant(const PermissionRule& rule)
+{
+    if (rule.decision != Decision::Allow || rule.effect != Effect::Permission || rule.implicit)
+        return false;
+    for (const std::string& value : rule.subject.values)
+    {
+        if (value == "*")
+            return true;
+        if (rule.target == Target::Shell && endsWith(value, " *") && value.find(' ') == value.size() - 2)
+            return true;
+        if (rule.target == Target::Mcp && endsWith(value, "/*"))
+            return true;
+    }
+    return false;
+}
+
+// Find the strictest cover per agent, counting other covers even after a deny wins.
+// A narrower restriction inside a broad grant is an exception, not a conflict.
+static void findRestrictions(RepoPermissions& combined)
 {
     const std::vector<PermissionRule>& rules = combined.rules;
-    // Only an ask or deny rule can be stricter than another: usually a few.
     std::vector<size_t> candidates;
+    for (Decision decision : {Decision::Deny, Decision::Ask})
+    {
+        for (size_t index = 0; index < rules.size(); ++index)
+        {
+            if (rules[index].decision == decision && isCompared(rules[index]))
+                candidates.push_back(index);
+        }
+    }
     for (size_t index = 0; index < rules.size(); ++index)
     {
-        if (rules[index].decision != Decision::Allow && isCompared(rules[index]))
-            candidates.push_back(index);
-    }
-    for (size_t covered = 0; covered < rules.size(); ++covered)
-    {
-        if (!isCompared(rules[covered]))
+        const PermissionRule& rule = rules[index];
+        const Agents agents = rule.appliesTo & combined.agents;
+        if (!agents || !isCompared(rule) || rule.decision == Decision::Deny)
             continue;
-        bool found = false;
-        size_t best = 0;
-        for (size_t stricter : candidates)
+        const bool broad = isBroadGrant(rule);
+        BroadGrant grant;
+        grant.rule = index;
+        Agents covered = 0;
+        Agents multiple = 0;
+        const size_t first = combined.conflicts.size();
+        for (size_t candidate : candidates)
         {
-            if (stricter == covered || !overrides(rules[stricter], rules[covered]))
+            const PermissionRule& other = rules[candidate];
+            const Agents shared = agents & other.appliesTo;
+            if (!shared || (other.scope != Scope::Agent && other.source != rule.source))
                 continue;
-            if (!found || strictness(rules[stricter].decision) > strictness(rules[best].decision))
-                best = stricter;
-            found = true;
+            if (overrides(other, rule))
+            {
+                multiple |= shared & covered;
+                const Agents newlyCovered = shared & ~covered;
+                covered |= shared;
+                if (!newlyCovered)
+                    continue;
+                if (combined.conflicts.size() < MAX_CONFLICTS)
+                    combined.conflicts.push_back(PermissionConflict{candidate, index, newlyCovered});
+                else
+                    combined.conflictsCut = true;
+            }
+            else if (broad && subjectCovers(rule, other))
+                grant.exceptions.push_back(candidate);
         }
-        if (!found)
-            continue;
-        if (combined.conflicts.size() == MAX_CONFLICTS)
-        {
-            combined.conflictsCut = true;
-            return;
-        }
-        PermissionConflict conflict;
-        conflict.stricter = best;
-        conflict.covered = covered;
-        conflict.agents = rules[best].appliesTo & rules[covered].appliesTo & combined.agents;
-        if (conflict.agents != 0)
-            combined.conflicts.push_back(conflict);
+        for (size_t i = first; i < combined.conflicts.size(); ++i)
+            combined.conflicts[i].soleFor = combined.conflicts[i].agents & ~multiple;
+        grant.agents = agents & ~covered;
+        if (broad && grant.agents)
+            combined.broadGrants.push_back(std::move(grant));
     }
 }
 
@@ -496,25 +525,18 @@ static int filledCategories(const SubjectComparison& comparison)
     return filled;
 }
 
-// Adds to a subject's rules the other whole-agent rules that cover one of them:
-// Claude's "Bash" deny joins the subject "rm -rf *" of a Codex rule.
+// Match each subject separately, even when it came from a rule with several alternatives.
 static void addCoveringRules(const std::vector<PermissionRule>& rules, SubjectComparison& comparison)
 {
-    const std::vector<size_t> written = comparison.rules;
+    PermissionRule subject;
+    subject.target = comparison.target;
+    subject.subject.action = comparison.action;
+    subject.subject.values = {comparison.subject};
     for (size_t index = 0; index < rules.size(); ++index)
     {
         const PermissionRule& wider = rules[index];
-        if (wider.scope != Scope::Agent || !isCompared(wider) ||
-            std::find(comparison.rules.begin(), comparison.rules.end(), index) != comparison.rules.end())
-            continue;
-        for (size_t member : written)
-        {
-            if (subjectCovers(wider, rules[member]))
-            {
-                comparison.rules.push_back(index);
-                break;
-            }
-        }
+        if (wider.scope == Scope::Agent && isCompared(wider) && subjectCovers(wider, subject))
+            comparison.rules.push_back(index);
     }
 }
 
@@ -540,43 +562,59 @@ static void decideByAgent(const std::vector<PermissionRule>& rules, Agents repoA
     }
 }
 
-// Groups the whole-agent rules by target and subject value, adds the rules that cover each
-// subject, and keeps the groups that the agents don't decide alike or where one denies or
-// asks, in the order they first appear.
+// Keep every declared subject, including grants shared by all agents. Split file and
+// network actions when specified, so a write denial cannot hide a read allowance.
 static void findComparisons(RepoPermissions& combined)
 {
     std::vector<SubjectComparison> groups;
-    std::map<std::string, size_t> groupOf;
+    std::map<std::pair<Target, std::string>, size_t> groupOf;
     for (size_t index = 0; index < combined.rules.size(); ++index)
     {
         const PermissionRule& rule = combined.rules[index];
-        if (rule.scope != Scope::Agent || !isCompared(rule))
+        if (rule.scope != Scope::Agent || !isCompared(rule) || !(rule.appliesTo & combined.agents))
             continue;
         for (const std::string& value : rule.subject.values)
         {
-            const std::string key = std::string(toString(rule.target)) + "\n" + value;
-            auto found = groupOf.find(key);
-            if (found == groupOf.end())
+            const auto [it, added] = groupOf.emplace(std::make_pair(rule.target, value), groups.size());
+            if (added)
             {
                 SubjectComparison group;
                 group.target = rule.target;
                 group.subject = value;
-                groupOf[key] = groups.size();
                 groups.push_back(group);
-                found = groupOf.find(key);
             }
-            std::vector<size_t>& members = groups[found->second].rules;
-            if (std::find(members.begin(), members.end(), index) == members.end())
-                members.push_back(index);
+            groups[it->second].rules.push_back(index);
         }
     }
-    for (SubjectComparison& group : groups)
+    for (const SubjectComparison& group : groups)
     {
-        addCoveringRules(combined.rules, group);
-        decideByAgent(combined.rules, combined.agents, group);
-        group.differs = filledCategories(group) > 1;
-        if (group.differs || group.denied != 0 || group.asked != 0)
-            combined.comparisons.push_back(group);
+        std::vector<std::string> actions;
+        bool general = false;
+        for (size_t index : group.rules)
+        {
+            const std::string& action = combined.rules[index].subject.action;
+            if (action.empty())
+                general = true;
+            else if (!isOneOf(action, actions))
+                actions.push_back(action);
+        }
+        if (actions.empty())
+            actions.push_back("");
+        else if (general && group.target == Target::File)
+            actions = {"read", "write"};
+        else if (general && group.target == Target::Network)
+            actions = {"fetch", "search"};
+        for (const std::string& action : actions)
+        {
+            SubjectComparison comparison;
+            comparison.target = group.target;
+            comparison.subject = group.subject;
+            comparison.action = action;
+            addCoveringRules(combined.rules, comparison);
+            decideByAgent(combined.rules, combined.agents, comparison);
+            comparison.differs = filledCategories(comparison) > 1;
+            combined.comparisons.push_back(std::move(comparison));
+        }
     }
 }
 
@@ -634,7 +672,7 @@ void compareRules(RepoPermissions& combined, Agents configured)
     combined.agents = agentsOf(combined);
     if ((combined.agents & configured) != 0)
         combined.agents &= configured;
-    findConflicts(combined);
+    findRestrictions(combined);
     findComparisons(combined);
     findFileDifferences(combined);
 }

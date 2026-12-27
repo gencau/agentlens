@@ -570,7 +570,17 @@ void to_json(json& j, const PermissionConflict& conflict)
     j = json{
         {"stricter", conflict.stricter},
         {"covered", conflict.covered},
-        {"agents", agentList(conflict.agents)}
+        {"agents", agentList(conflict.agents)},
+        {"sole_for", agentList(conflict.soleFor)}
+    };
+}
+
+void to_json(json& j, const BroadGrant& grant)
+{
+    j = json{
+        {"rule", grant.rule},
+        {"agents", agentList(grant.agents)},
+        {"exceptions", grant.exceptions}
     };
 }
 
@@ -579,6 +589,7 @@ void to_json(json& j, const SubjectComparison& comparison)
     j = json{
         {"target", toString(comparison.target)},
         {"subject", comparison.subject},
+        {"action", comparison.action},
         {"denied", agentList(comparison.denied)},
         {"asked", agentList(comparison.asked)},
         {"allowed", agentList(comparison.allowed)},
@@ -614,6 +625,7 @@ void to_json(json& j, const RepoPermissions& permissions)
         {"agents", agentList(permissions.agents)},
         {"conflicts", permissions.conflicts},
         {"conflicts_cut", permissions.conflictsCut},
+        {"broad_grants", permissions.broadGrants},
         {"comparisons", permissions.comparisons},
         {"file_differences", permissions.fileDifferences}
     };

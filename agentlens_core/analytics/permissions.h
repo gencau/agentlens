@@ -129,6 +129,15 @@ struct PermissionConflict
     size_t stricter = 0;                    // index in RepoPermissions::rules
     size_t covered = 0;                     // index in RepoPermissions::rules
     Agents agents = 0;                      // the agents for which the covered rule doesn't apply
+    Agents soleFor = 0;                     // no other restriction fully covers this rule for these agents
+};
+
+// An explicit broad permission and the narrower restrictions inside it.
+struct BroadGrant
+{
+    size_t rule = 0;
+    Agents agents = 0;                      // agents for which the grant isn't fully overridden
+    std::vector<size_t> exceptions;          // rule indexes, each with its own appliesTo
 };
 
 // What each of the repository's agents decides about one subject, from the whole-agent rules
@@ -138,6 +147,7 @@ struct SubjectComparison
 {
     Target target = Target::Tool;
     std::string subject;                    // one of the rules' subject values
+    std::string action;                     // read/write or fetch/search when distinguished
     Agents denied = 0;
     Agents asked = 0;
     Agents allowed = 0;
@@ -171,7 +181,8 @@ struct RepoPermissions
     Agents agents = 0;                      // the agents compared: see combinePermissions
     std::vector<PermissionConflict> conflicts;
     bool conflictsCut = false;              // true if there were more than MAX_CONFLICTS
-    std::vector<SubjectComparison> comparisons;   // those that differ, deny or ask
+    std::vector<BroadGrant> broadGrants;
+    std::vector<SubjectComparison> comparisons;
     std::vector<FileDifference> fileDifferences;
 };
 
@@ -232,6 +243,7 @@ void to_json(nlohmann::json& j, const HookCheck& hook);
 void to_json(nlohmann::json& j, const McpServer& server);
 void to_json(nlohmann::json& j, const FilePermissions& permissions);
 void to_json(nlohmann::json& j, const PermissionConflict& conflict);
+void to_json(nlohmann::json& j, const BroadGrant& grant);
 void to_json(nlohmann::json& j, const SubjectComparison& comparison);
 void to_json(nlohmann::json& j, const AgentGroup& group);
 void to_json(nlohmann::json& j, const FileDifference& difference);

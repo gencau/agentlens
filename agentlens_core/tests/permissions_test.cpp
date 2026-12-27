@@ -909,8 +909,9 @@ TEST(PermissionsTest, ComparisonsShowWhatEachAgentDecides)
     const RepoPermissions combined = combinePermissions({claude, cursor, codex});
 
     EXPECT_EQ(combined.agents, Agent::Claude | Agent::Codex | Agent::Cursor);
-    ASSERT_EQ(combined.comparisons.size(), 2u);
+    ASSERT_EQ(combined.comparisons.size(), 3u);
     const SubjectComparison& env = combined.comparisons[0];
+    EXPECT_EQ(env.action, "read");
     EXPECT_EQ(env.target, Target::File);
     EXPECT_EQ(env.subject, ".env");
     EXPECT_EQ(env.denied, Agent::Claude | Agent::Cursor);
@@ -918,7 +919,9 @@ TEST(PermissionsTest, ComparisonsShowWhatEachAgentDecides)
     EXPECT_TRUE(env.differs);
     EXPECT_EQ(env.rules.size(), 2u);
 
-    const SubjectComparison& roots = combined.comparisons[1];
+    EXPECT_EQ(combined.comparisons[1].action, "write");
+    EXPECT_EQ(combined.comparisons[1].denied, Agent::Cursor);
+    const SubjectComparison& roots = combined.comparisons[2];
     EXPECT_EQ(roots.subject, "~/.cache/uv");
     EXPECT_EQ(roots.allowed, Agent::Codex);
     EXPECT_EQ(roots.none, Agent::Claude | Agent::Cursor);
@@ -928,6 +931,65 @@ TEST(PermissionsTest, ComparisonsShowWhatEachAgentDecides)
     ASSERT_EQ(alone.comparisons.size(), 1u);
     EXPECT_FALSE(alone.comparisons[0].differs);
     EXPECT_EQ(alone.comparisons[0].denied, Agent::Claude);
+}
+
+TEST(PermissionsTest, BroadGrantsKeepNarrowerExceptionsAndUnanimousAllows)
+{
+    const FilePermissions settings = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings),
+        R"json({"permissions": {"allow": ["Bash(git *)", "Bash(npm test *)", "Read(./reports/**)"],
+            "ask": ["Bash(git push *)"], "deny": ["Bash(git reset *)", "Edit(./reports/**)"]}})json");
+    const RepoPermissions combined = combinePermissions({settings}, Agent::Claude);
+    EXPECT_TRUE(combined.conflicts.empty());
+    ASSERT_EQ(combined.broadGrants.size(), 1u);
+    const BroadGrant& grant = combined.broadGrants[0];
+    EXPECT_EQ(combined.rules[grant.rule].pattern, "Bash(git *)");
+    EXPECT_EQ(grant.agents, Agent::Claude);
+    ASSERT_EQ(grant.exceptions.size(), 2u);
+    EXPECT_EQ(combined.rules[grant.exceptions[0]].pattern, "Bash(git reset *)");
+    EXPECT_EQ(combined.rules[grant.exceptions[1]].pattern, "Bash(git push *)");
+    ASSERT_EQ(combined.comparisons.size(), 6u);
+    EXPECT_EQ(combined.comparisons[0].allowed, Agent::Claude);
+    EXPECT_EQ(combined.comparisons[2].action, "read");
+    EXPECT_EQ(combined.comparisons[2].allowed, Agent::Claude);
+    EXPECT_EQ(combined.comparisons[3].action, "write");
+    EXPECT_EQ(combined.comparisons[3].denied, Agent::Claude);
+    const json j = combined;
+    EXPECT_EQ(j["broad_grants"][0]["agents"], json::array({"Claude"}));
+    EXPECT_EQ(j["comparisons"][3]["action"], "write");
+}
+
+TEST(PermissionsTest, BroadGrantsAndSoleRestrictionsArePerAgentAndScope)
+{
+    const FilePermissions settings = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings),
+        R"json({"permissions": {"deny": ["Bash"], "ask": ["Bash(git *)"]}})json");
+    const FilePermissions skill = readPermissions(claudeFile(".claude/skills/test/SKILL.md", ConfigType::Skill),
+        "---\nallowed-tools: Bash Bash(git status)\n---\nTest.\n");
+    const FilePermissions agent = readPermissions(claudeFile(".claude/agents/review.md", ConfigType::Subagent),
+        "---\ntools: [Read]\n---\nReview.\n");
+    const RepoPermissions combined = combinePermissions({settings, skill, agent});
+    ASSERT_EQ(combined.broadGrants.size(), 1u);
+    EXPECT_EQ(combined.broadGrants[0].agents, Agent::Copilot);
+    ASSERT_EQ(combined.conflicts.size(), 3u);
+    EXPECT_EQ(combined.conflicts[1].soleFor, Agent::Claude);
+    EXPECT_EQ(combined.conflicts[2].soleFor, 0u);
+    const json j = combined;
+    EXPECT_EQ(j["conflicts"][1]["sole_for"], json::array({"Claude"}));
+    EXPECT_TRUE(combinePermissions({settings, skill, agent}, Agent::Claude).broadGrants.empty());
+}
+
+TEST(PermissionsTest, BroadGrantsExcludeIgnoredAndAvailabilityRules)
+{
+    const FilePermissions ignored = readPermissions(agentFile(".cursor/cli.json", ConfigType::Settings, Agent::Cursor),
+        R"json({"permissions": {"allow": ["Bash"]}})json");
+    const FilePermissions subagent = readPermissions(claudeFile(".claude/agents/plain.md", ConfigType::Subagent), "Help.");
+    const FilePermissions settings = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings),
+        R"json({"permissions": {"allow": ["Bash", "mcp__github", "Read"]}})json");
+    const FilePermissions skill = readPermissions(claudeFile(".claude/skills/test/SKILL.md", ConfigType::Skill),
+        "---\ndisallowed-tools: Bash(git *)\n---\nTest.\n");
+    const RepoPermissions combined = combinePermissions({ignored, subagent, settings, skill});
+    ASSERT_EQ(combined.broadGrants.size(), 3u);
+    EXPECT_TRUE(combined.broadGrants[0].exceptions.empty());
+    EXPECT_EQ(combined.broadGrants[0].agents, Agent::Claude);
 }
 
 TEST(PermissionsTest, ComparisonsCountTheRulesThatCoverASubject)

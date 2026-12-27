@@ -1335,7 +1335,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
 
 .permissions .scope-note { margin: 0; }
 
-/* "What each agent may do": one column per agent, one row per thing decided. */
+.permission-findings,
 .permission-comparison {
     display: flex;
     flex-direction: column;
@@ -1346,7 +1346,33 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
     background: var(--surface);
 }
 
+.permission-findings .permission-heading,
 .permission-comparison .permission-heading { color: var(--text); }
+
+.permission-findings > div {
+    display: grid;
+    grid-template-columns: 13em minmax(0, 1fr);
+    gap: 4px 12px;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+    font-size: 0.85rem;
+}
+
+.permission-findings h5 { margin: 0; font: inherit; font-weight: 600; }
+.permission-findings .reference-list { margin: 0; }
+.permission-findings summary { cursor: pointer; overflow-wrap: anywhere; }
+.permission-findings summary::marker { color: var(--accent-strong); }
+.permission-findings summary:hover { color: var(--accent-strong); }
+.permission-findings .permission-agents { margin-right: 6px; font-size: inherit; font-weight: 600; }
+.permission-findings details[open] > :last-child {
+    margin: 6px 0 8px 5px;
+    padding-left: 12px;
+    border-left: 2px solid var(--border);
+}
+
+@media (max-width: 700px) {
+    .permission-findings > div { grid-template-columns: minmax(0, 1fr); }
+}
 
 .permission-matrix thead th:not(:first-child),
 .permission-matrix td { width: 11em; }
@@ -1369,6 +1395,16 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
     font-size: 0.75rem;
     font-weight: 600;
     letter-spacing: 0.04em;
+}
+
+/* The bar's sample in the note above the table. */
+.permission-differs-sample {
+    display: inline-block;
+    width: 3px;
+    height: 1em;
+    margin-right: 8px;
+    vertical-align: -0.15em;
+    background: var(--status-warning);
 }
 
 /* A row that isn't the same for every agent. */

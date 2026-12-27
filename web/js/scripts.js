@@ -2171,8 +2171,9 @@ function unclassifiedHeadings(unclassified) {
 //   hooks:   [{ source, dialect, applies_to, scope, event, matcher, condition, run, status }]
 //   servers: [{ source, dialect, applies_to, scope, name, remote, run, status, note,
 //               disabled_for, disabled_by }]
-//   agents, conflicts: [{ stricter, covered, agents }], conflicts_cut,
-//   comparisons: [{ target, subject, denied, asked, allowed, none, differs, rules }],
+//   agents, conflicts: [{ stricter, covered, agents, sole_for }], conflicts_cut,
+//   broad_grants: [{ rule, agents, exceptions }],
+//   comparisons: [{ target, subject, action, denied, asked, allowed, none, differs, rules }],
 //   file_differences: [{ source, groups: [{ agents, rules }] }]   (rules: indexes in rules)
 //   files:   [{ path, link, type, written_for, read, too_large, ok, unread }]
 //   files_read, complete
@@ -2235,12 +2236,18 @@ function rulesAt(indexes, rules) {
     return Array.isArray(indexes) ? indexes.map((i) => rules[i]).filter((r) => r !== undefined) : [];
 }
 
-// The scope callout, a caution, the comparison of agents, conflicts, what has no effect,
+// The scope callout, a caution, findings, the comparison of agents, conflicts, what has no effect,
 // then the files read.
 function permissionsContent(data) {
     const rules = recordsWith(data.rules, "pattern");
     const modes = recordsWith(data.modes, "key");
-    const hooks = recordsWith(data.hooks, "event");
+    const hooksOff = modes.filter((m) => m.scope === "agent" && m.key === "disableAllHooks" &&
+                                         m.value === "true" && m.status !== "no_effect");
+    const hooks = recordsWith(data.hooks, "event").map((hook) => {
+        const off = hooksOff.filter((m) => agentNamesIn(hook.applies_to).some((a) => appliesTo(m, a)));
+        return { ...hook, disabled_for: off.flatMap((m) => m.applies_to),
+                 disabled_by: off.map((m) => m.source + " disableAllHooks") };
+    });
     const servers = recordsWith(data.servers, "name");
     const files = recordsWith(data.files, "path");
     const content = [
@@ -2260,12 +2267,142 @@ function permissionsContent(data) {
         content.push(note("None of these files declares a permission, a mode, a hook or an MCP server."));
     } else {
         const byPath = new Map(files.map((f) => [f.path, f]));
-        content.push(agentComparison(agents, rules, modes, hooks, servers, data.comparisons),
+        content.push(permissionFindings(agents, rules, modes, hooks, servers, data, byPath),
+                     agentComparison(agents, rules, modes, hooks, servers, data.comparisons),
                      ...conflictList(data.conflicts, data.conflicts_cut === true, rules, byPath),
                      ...noEffectList(rules, modes, hooks, servers, byPath));
     }
     content.push(permissionFiles(files));
     return content;
+}
+
+// ---- Findings
+
+// A finding opens to the declarations behind it, with a link to each source.
+function findingRow({ agent, summary, evidence }, byPath) {
+    const item = document.createElement("li");
+    const details = document.createElement("details");
+    const head = document.createElement("summary");
+    head.append(agentList([agent]), "  ", summary);
+    details.append(head, limitedList(evidence, ({ record, label, text }) => {
+        const line = element("li", "", "permission-line reference-head");
+        line.append(element("span", label, "permission-action"),
+                    element("code", text || record.pattern, "permission-pattern"),
+                    pathLink(byPath.get(record.source) || { path: record.source }));
+        return line;
+    }));
+    item.appendChild(details);
+    return item;
+}
+
+// The grant's reach, before narrower rules are applied.
+function grantReach(rule) {
+    const subjects = subjectsOfRule(rule);
+    if (subjects.includes("*")) {
+        if (rule.target === "file") return rule.action === "read" ? "reads of any file" :
+                                           rule.action === "write" ? "writes to any file" : "access to all files";
+        if (rule.action === "search") return "all web searches";
+        return { shell: "all shell commands", network: "all network destinations", tool: "all tools",
+                 mcp: "all MCP tools", skill: "all skills", agent: "all subagents" }[rule.target] || rule.pattern;
+    }
+    if (rule.target === "mcp") return "all tools on " + subjects[0].slice(0, -2);
+    return subjects.map((s) => s.slice(0, -2)).join(", ") + " with any arguments";
+}
+
+function broadFindings(agent, grants, rules, covered) {
+    const findings = [];
+    for (const grant of grants) {
+        const rule = rules[grant.rule];
+        if (!rule || !agentNamesIn(grant.agents).includes(agent)) continue;
+        const exceptions = rulesAt(grant.exceptions, rules).filter((r) => appliesTo(r, agent) && !covered.has(r));
+        const scope = rule.scope === "agent" ? "" : " in " + rule.scope + " " + shortFileName(rule.source);
+        const trust = rule.status === "needs_trust" ? " after trust" : "";
+        const summary = ["allows " + grantReach(rule) + scope + trust];
+        for (const exception of exceptions.slice(0, 2)) {
+            summary.push((exception.decision === "deny" ? "denies " : "asks before ") + exception.pattern);
+        }
+        if (exceptions.length > 2) summary.push("+" + (exceptions.length - 2) + " more");
+        const evidence = [rule, ...exceptions].map((r) => ({ record: r, label: ruleMeaning(r) }));
+        findings.push({ agent, summary: summary.join(" · "), evidence });
+    }
+    return findings;
+}
+
+// Count declarations once per agent. A trusted project may still have restrictions.
+function trustFindings(agent, rules, modes, hooks, servers, covered) {
+    const evidence = [];
+    const counts = new Map();
+    function add(record, label, text) {
+        if (record.status !== "needs_trust" || !appliesTo(record, agent) ||
+            agentNamesIn(record.disabled_for).includes(agent) || covered.has(record)) return;
+        evidence.push({ record, label, text });
+        counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    for (const rule of rules) {
+        if (rule.decision !== "allow") add(rule, rule.decision + " rule");
+        else if (rule.key === "permissions.additionalDirectories") add(rule, "extra folder");
+        else if (rule.key === "sandbox_workspace_write.writable_roots") add(rule, "writable folder");
+        else if (rule.effect === "availability") add(rule, "availability rule");
+        else if (rule.target === "shell") add(rule, "shell allow rule");
+        else add(rule, "allow rule");
+    }
+    for (const hook of hooks) add(hook, "hook", hook.event + " · " + hook.run);
+    for (const server of servers) {
+        add(server, server.remote ? "remote MCP server" : "local MCP server", server.name);
+    }
+    for (const mode of modes) add(mode, "setting", mode.key + " = " + mode.value);
+    if (evidence.length === 0) return [];
+    const summary = [...counts].map(([word, n]) => plural(n, word)).join(" · ");
+    return [{ agent, summary, evidence }];
+}
+
+// Group grants by the one rule that fully overrides each of them for this agent.
+function soleFindings(agent, conflicts, rules) {
+    const groups = new Map();
+    for (const conflict of conflicts) {
+        const grant = rules[conflict.covered];
+        const restriction = rules[conflict.stricter];
+        if (!restriction || !grant || grant.decision !== "allow" || grant.effect !== "permission" ||
+            !agentNamesIn(conflict.sole_for).includes(agent)) continue;
+        if (!groups.has(restriction)) groups.set(restriction, []);
+        groups.get(restriction).push(grant);
+    }
+    return [...groups].map(([restriction, grants]) => {
+        const files = new Set(grants.map((r) => r.source));
+        const summary = restriction.pattern + " is the only rule that fully overrides " +
+                        plural(grants.length, "grant") + " in " + plural(files.size, "file");
+        const evidence = [restriction, ...grants].map((r) => ({ record: r, label: ruleMeaning(r) }));
+        return { agent, summary, evidence };
+    });
+}
+
+function permissionFindings(agents, rules, modes, hooks, servers, data, byPath) {
+    const box = element("section", "", "permission-findings");
+    box.appendChild(element("h4", "Findings", "permission-heading"));
+    const conflicts = Array.isArray(data.conflicts) ? data.conflicts.filter(isObject) : [];
+    const grants = Array.isArray(data.broad_grants) ? data.broad_grants.filter(isObject) : [];
+    function section(title, rows) {
+        if (rows.length === 0) return;
+        const part = document.createElement("div");
+        part.append(element("h5", title), limitedList(rows, (row) => findingRow(row, byPath), 3));
+        box.appendChild(part);
+    }
+    const broad = [];
+    const trust = [];
+    for (const agent of agents) {
+        const covered = new Set(conflicts.filter((c) => agentNamesIn(c.agents).includes(agent))
+                                         .map((c) => rules[c.covered]));
+        broad.push(...broadFindings(agent, grants, rules, covered));
+        trust.push(...trustFindings(agent, rules, modes, hooks, servers, covered));
+    }
+    section("Broad grants", broad);
+    section("Requires trust", trust);
+    section("Overridden grants", agents.flatMap((a) => soleFindings(a, conflicts, rules)));
+    if (box.children.length === 1) {
+        box.appendChild(note("No broad grants, trust requirements or grants overridden by a single rule found in the declarations compared."));
+    }
+    if (data.conflicts_cut) box.appendChild(note("The conflict list was cut short. Some overrides may be missing."));
+    return box;
 }
 
 // ---- What each agent may do
@@ -2276,6 +2413,13 @@ function agentComparison(agents, rules, modes, hooks, servers, comparisons) {
     const box = document.createElement("div");
     box.className = "permission-comparison";
     box.appendChild(element("h4", "What each agent may do", "permission-heading"));
+    if (agents.length > 1) {
+        const legend = element("p", "", "analytics-note");
+        const sample = element("span", "", "permission-differs-sample");
+        sample.setAttribute("aria-hidden", "true");
+        legend.append(sample, "Rows with a yellow bar on the left differ between agents.");
+        box.appendChild(legend);
+    }
 
     const table = document.createElement("table");
     table.className = "stats-table permission-matrix";
@@ -2301,8 +2445,7 @@ function agentComparison(agents, rules, modes, hooks, servers, comparisons) {
 
     box.appendChild(note("✓ the row applies to that agent: denied, asks first or allowed, as its section says; " +
                          "elsewhere, it gets those tools, rules, hooks, servers or settings. — nothing in the " +
-                         "repository: the agent's defaults and the user's settings decide. A marked row isn't the " +
-                         "same for every agent."));
+                         "repository: the agent's defaults and the user's settings decide."));
     return box;
 }
 
@@ -2407,7 +2550,7 @@ function subjectsOfRule(rule) {
 function subjectRows(agents, rules, comparisons) {
     return (Array.isArray(comparisons) ? comparisons : [])
         .filter((c) => isObject(c) && typeof c.subject === "string")
-        .map((c) => ({ target: String(c.target), subject: c.subject, rules: rulesAt(c.rules, rules) }))
+        .map((c) => ({ target: String(c.target), subject: c.subject, action: c.action, rules: rulesAt(c.rules, rules) }))
         .filter((group) => group.rules.length > 0)
         .map((group) => subjectRow(agents, group));
 }
@@ -2428,17 +2571,16 @@ function subjectRow(agents, group) {
     for (const value of cells.values()) {
         if (value.decision === strictest) Object.assign(value, { text: "✓", tick: DECISION_WORDS[strictest] });
     }
-    // The action only when every rule has it: ".env read" would hide that another rule covers writes too.
-    const actions = [...new Set(group.rules.map((r) => (typeof r.action === "string" ? r.action : "")))];
     // The tool only when every rule names the same one.
     const tools = [...new Set(group.rules.map(toolNameOf))];
     return {
-        label: subjectLabel(group.target, group.subject, actions.length === 1 ? actions[0] : "",
+        label: subjectLabel(group.target, group.subject, group.action,
                             tools.length === 1 ? tools[0] : ""),
         title: writtenAs(group.rules),
         cells,
         strictest,
         target: group.target,
+        action: group.action,
         subject: group.subject,
     };
 }
@@ -2453,7 +2595,7 @@ function writtenAs(rules) {
 function gatherAllowed(rows) {
     const gathered = new Map();
     for (const row of rows) {
-        const key = row.target + "\n" + [...row.cells].map(([agent, value]) => agent + ":" + cellKey(value)).join();
+        const key = row.target + "\n" + row.action + "\n" + [...row.cells].map(([agent, value]) => agent + ":" + cellKey(value)).join();
         if (!gathered.has(key)) gathered.set(key, []);
         gathered.get(key).push(row);
     }
@@ -2572,13 +2714,15 @@ function toolSetLabel(set, wordForTools) {
 
 // "2 subagents: access-control, resource-duplication", at most three names. A skill is
 // named by its folder (".claude/skills/commit/SKILL.md" -> "commit"), other files by name.
+function shortFileName(source) {
+    const parts = source.split("/");
+    const last = parts.pop();
+    if (last === "SKILL.md" && parts.length > 0) return parts.pop();
+    return last.replace(/(\.agent|\.chatmode|\.prompt)?\.(md|toml)$/, "");
+}
+
 function fileNames(sources, noun) {
-    const names = sources.map((source) => {
-        const parts = source.split("/");
-        const last = parts.pop();
-        if (last === "SKILL.md" && parts.length > 0) return parts.pop();
-        return last.replace(/(\.agent|\.chatmode|\.prompt)?\.(md|toml)$/, "");
-    });
+    const names = sources.map(shortFileName);
     const shown = names.length > 3 ? names.slice(0, 3).join(", ") + " +" + (names.length - 3) : names.join(", ");
     return element("span", plural(sources.length, noun) + ": " + shown, "permission-more-subjects");
 }
@@ -2760,16 +2904,16 @@ function noEffectList(rules, modes, hooks, servers, byPath) {
 }
 
 // Up to PERMISSION_ROWS rows, then a "Show all" button that adds the others.
-function limitedList(items, buildRow) {
+function limitedList(items, buildRow, limit = PERMISSION_ROWS) {
     const list = document.createElement("ul");
     list.className = "reference-list";
-    for (const item of items.slice(0, PERMISSION_ROWS)) list.appendChild(buildRow(item));
-    if (items.length <= PERMISSION_ROWS) return list;
+    for (const item of items.slice(0, limit)) list.appendChild(buildRow(item));
+    if (items.length <= limit) return list;
 
     const more = element("button", "Show all " + items.length, "text-button permission-more");
     more.type = "button";
     more.addEventListener("click", () => {
-        for (const item of items.slice(PERMISSION_ROWS)) list.appendChild(buildRow(item));
+        for (const item of items.slice(limit)) list.appendChild(buildRow(item));
         more.remove();
     });
     const wrap = document.createElement("div");
