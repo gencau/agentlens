@@ -2529,7 +2529,7 @@ function agentComparison(agents, rules, modes, hooks, servers, comparisons) {
         const legend = element("p", "", "analytics-note");
         const sample = element("span", "", "permission-differs-sample");
         sample.setAttribute("aria-hidden", "true");
-        legend.append(sample, "Rows with a yellow bar on the left differ between agents.");
+        legend.append(sample, "Rows with a yellow bar on the left indicate a difference between agents.");
         box.appendChild(legend);
     }
 
