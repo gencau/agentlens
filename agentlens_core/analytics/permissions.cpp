@@ -420,7 +420,7 @@ static void markMcpServersTurnedOff(RepoPermissions& combined)
         for (const PermissionRule& rule : combined.rules)
         {
             const Agents agents = rule.appliesTo & server.appliesTo;
-            if (agents == 0 || rule.scope != Scope::Agent || !turnsOffServer(rule, server.name))
+            if (agents == 0 || rule.scope != Scope::Agent || !turnsOffMcpServer(rule, server.name))
                 continue;
             server.disabledFor |= agents;
             const std::string by = rule.source + " " + rule.key;
@@ -461,7 +461,7 @@ RepoPermissions combinePermissions(const std::vector<FilePermissions>& files)
         combined.hooks.insert(combined.hooks.end(), file.hooks.begin(), file.hooks.end());
         combined.servers.insert(combined.servers.end(), file.servers.begin(), file.servers.end());
     }
-    markServersTurnedOff(combined);
+    markMcpServersTurnedOff(combined);
     applyRespectGeminiIgnore(combined);
     return combined;
 }
