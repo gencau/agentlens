@@ -1,11 +1,11 @@
 #include "code_evolution_handler.h"
-#include "analyze.h"
+#include "../core/repo_tree.h"
 #include "commits_handler.h"
 
 #include "../analytics/code_evolution.h"
 #include "../snapshot/store.h"
 #include "../logging/logging.h"
-#include "../../agentlens_core/json/parser.h"
+#include "../../agentlens_core/parsers/json_parser.h"
 
 #include <algorithm>
 #include <chrono>

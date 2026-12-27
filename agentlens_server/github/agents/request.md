@@ -1,6 +1,6 @@
 # request (request.h, request.cpp)
 
-All calls to GitHub's REST and GraphQL APIs: repository metadata, branch head, tree, blobs, an owner's repos, commit histories, the files of a commit, comparisons between commits, and batched history queries. Each function returns a `GitHubResponse` (status, error message, parsed body) plus its result, and never throws. Callers are mostly the request handlers in `core/` and `core/analyze.cpp`.
+All calls to GitHub's REST and GraphQL APIs: repository metadata, branch head, tree, blobs, an owner's repos, commit histories, the files of a commit, comparisons between commits, and batched history queries. Each function returns a `GitHubResponse` (status, error message, parsed body) plus its result, and never throws. Callers are mostly the request handlers in `handlers/`, `core/analyze.cpp` and `core/repo_tree.cpp`.
 
 ## Design
 
@@ -27,7 +27,7 @@ All calls to GitHub's REST and GraphQL APIs: repository metadata, branch head, t
 
 ### What `getChangedFiles` is for
 
-It only answers when `status == "ahead"`, i.e. head is base plus new commits. In that case a file not in the list has the same history at both commits, which lets `reuseEarlierHistories` in `core/commits_handler.cpp` copy commit histories from an earlier snapshot instead of fetching them again. If head isn't ahead (the branch was rewritten, or the commits diverge) the answer is nullopt. Renamed files are added under both their old and new names, since either path's history changed.
+It only answers when `status == "ahead"`, i.e. head is base plus new commits. In that case a file not in the list has the same history at both commits, which lets `reuseEarlierHistories` in `handlers/commits_handler.cpp` copy commit histories from an earlier snapshot instead of fetching them again. If head isn't ahead (the branch was rewritten, or the commits diverge) the answer is nullopt. Renamed files are added under both their old and new names, since either path's history changed.
 
 ### GraphQL history queries (`getLastCommits`, `getCommitsTouching`)
 
@@ -50,7 +50,7 @@ It only answers when `status == "ahead"`, i.e. head is base plus new commits. In
 - Measured in December 2026: PostHog/posthog needed 47 extra requests (59,851 entries in the truncated listing, 89,254 in full), dotnet/runtime 20, microsoft/typescript-go 14. One level of splitting was enough except in dotnet/runtime (two). The first fetch takes 10 to 25 s on those repos.
 - `MAX_TREE_REQUESTS = 100` caps the extra requests so one huge repository can't use up the hourly limit (5,000 requests). If the cap is reached or any part fails, the truncated listing is returned with `complete = false`, as before this fallback existed.
 - `fetchTree` with a commit sha works for the root: GitHub accepts a commit sha where a tree sha is expected.
-- Callers should go through `getRepoTree` (`core/analyze.cpp`), which saves the tree per commit, rather than calling `getGitHubTree` directly.
+- Callers should go through `getRepoTree` (`core/repo_tree.cpp`), which saves the tree per commit, rather than calling `getGitHubTree` directly.
 
 ## Gotchas
 

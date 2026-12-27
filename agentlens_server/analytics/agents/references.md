@@ -1,6 +1,6 @@
 # references (references.h, references.cpp)
 
-Finds the paths, `@` imports, Markdown links and globs a configuration file mentions and checks each one against the repository's file tree. A reference to a file that is gone is a strong sign the configuration fell behind the code. This module only works on the text and the current tree; `core/references_handler.cpp` then searches the commit history of Moved/Missing references to fill `CheckedReference::breakage` and `historyChecked`.
+Finds the paths, `@` imports, Markdown links and globs a configuration file mentions and checks each one against the repository's file tree. A reference to a file that is gone is a strong sign the configuration fell behind the code. This module only works on the text and the current tree; `handlers/references_handler.cpp` then searches the commit history of Moved/Missing references to fill `CheckedReference::breakage` and `historyChecked`.
 
 ## Design
 

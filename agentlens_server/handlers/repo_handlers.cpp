@@ -1,5 +1,5 @@
 #include "repo_handlers.h"
-#include "analyze.h"
+#include "../core/analyze.h"
 
 #include "../snapshot/store.h"
 #include "../logging/logging.h"

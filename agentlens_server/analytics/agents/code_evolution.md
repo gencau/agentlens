@@ -1,6 +1,6 @@
 # code_evolution (code_evolution.h, code_evolution.cpp)
 
-Answers "do configuration files change along with the code they describe?". Each config file gets a scope (the folder it applies to, subfolders included), and the module counts the code changes made in that scope after the config file last changed. `core/code_evolution_handler.cpp` fetches the folder commits and their file lists and calls `findCodeScopes`, `ruleGlobs`, `sourceFilesOf`, `nonSourceFiles` and `countCodeChanges`. references.cpp reuses `scopeOf`, and this module reuses its frontmatter reading (`findReferences`) and `matchesGlob`.
+Answers "do configuration files change along with the code they describe?". Each config file gets a scope (the folder it applies to, subfolders included), and the module counts the code changes made in that scope after the config file last changed. `handlers/code_evolution_handler.cpp` fetches the folder commits and their file lists and calls `findCodeScopes`, `ruleGlobs`, `sourceFilesOf`, `nonSourceFiles` and `countCodeChanges`. references.cpp reuses `scopeOf`, and this module reuses its frontmatter reading (`findReferences`) and `matchesGlob`.
 
 ## Design
 

@@ -20,13 +20,14 @@ set(analytics_sources
 
 add_executable(agentlens_server 
                 main.cpp
-                core/handler_common.cpp
-                core/repo_handlers.cpp
-                core/commits_handler.cpp
-                core/code_evolution_handler.cpp
-                core/references_handler.cpp
-                core/topics_handler.cpp
+                handlers/handler_common.cpp
+                handlers/repo_handlers.cpp
+                handlers/commits_handler.cpp
+                handlers/code_evolution_handler.cpp
+                handlers/references_handler.cpp
+                handlers/topics_handler.cpp
                 core/analyze.cpp
+                core/repo_tree.cpp
                 github/request.cpp
                 ${snapshot_sources}
                 ${analytics_sources}

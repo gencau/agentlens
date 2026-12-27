@@ -1,6 +1,6 @@
 # commit (commit.h, commit.cpp)
 
-Types for the commit history of agent config files: one `GitHubCommit` (sha + committer date), the history of one file (`FileCommits`), and the histories of all config files of a snapshot (`CommitCollection`). It reads entries of GitHub's `/commits` reply and reads/writes the `commits.json` format the snapshot store keeps. The fetching itself happens in `request.cpp` (`fetchCommits`), and `updateCommits` (`core/commits_handler.cpp`) decides which files to fetch.
+Types for the commit history of agent config files: one `GitHubCommit` (sha + committer date), the history of one file (`FileCommits`), and the histories of all config files of a snapshot (`CommitCollection`). It reads entries of GitHub's `/commits` reply and reads/writes the `commits.json` format the snapshot store keeps. The fetching itself happens in `request.cpp` (`fetchCommits`), and `updateCommits` (`handlers/commits_handler.cpp`) decides which files to fetch.
 
 ## Design
 

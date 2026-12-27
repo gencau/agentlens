@@ -2,7 +2,7 @@
 #include <iostream>
 #include <string>
 
-#include "core/endpoints.h"
+#include "handlers/endpoints.h"
 #include "logging/logging.h"
 
 using namespace httplib;
