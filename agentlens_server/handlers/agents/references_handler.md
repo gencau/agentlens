@@ -16,6 +16,7 @@ The handler of `/api/references`. `analytics/references` finds and checks each r
 
 - `REFERENCES_VERSION` (refs.json): raise when how references are found or checked changes.
   - 2: a Markdown link's text is no longer counted as a second reference.
+  - 3: require a complete configuration snapshot as well as a complete tree. A background scan can finish the tree while this request is reading histories from the preview.
 - `MAX_HISTORY_PATHS = 400`: paths one references request may look up in the history. 15 per GraphQL query, about 3 seconds each on a big repository. Answers are kept across commits (`path-history.json`), so the next request does the rest.
 - `MAX_RENAME_REQUESTS = 100`: commits whose files one references request may fetch to tell a rename from a deletion.
 - `MAX_REFERENCE_FILE_SIZE = 256 KiB`: larger config files aren't read for references; files that large are rarely written by hand.

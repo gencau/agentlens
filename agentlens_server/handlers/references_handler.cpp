@@ -29,7 +29,7 @@ namespace
     constexpr std::uintmax_t MAX_REFERENCE_FILE_SIZE = 256 * 1024;
     const std::filesystem::path REFERENCES_FILENAME = "refs.json";
     // Version of refs.json; raise it when the results change.
-    constexpr int REFERENCES_VERSION = 2;
+    constexpr int REFERENCES_VERSION = 3;
 
     // The date of a config file's newest commit, "" if its history is unknown.
     std::string lastChangeOf(const CommitCollection& commits, const std::string& path)
@@ -311,7 +311,7 @@ ApiResponse handleReferences(const std::string& repoName, const std::string& sha
     reply["version"] = REFERENCES_VERSION;
     reply["files"] = files;
     reply["tree_complete"] = treeComplete;
-    bool complete = treeComplete;
+    bool complete = treeComplete && repoSnap->getFetchComplete();
     for (const json& file : files)
         complete = complete && file["complete"].get<bool>();
     reply["complete"] = complete;

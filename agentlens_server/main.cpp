@@ -82,8 +82,9 @@ int main()
                 if (repoName.find('/') == std::string::npos)
                     return send(res, errorResponse(400, "invalid 'repo' param"));
 
-                // TODO: Save the repository snapshot
-                send(res, handleAnalyze(repoName));
+                const std::string sha = req.get_param_value("sha");
+                send(res, handleAnalyze(repoName, sha, req.get_param_value("preview") == "1",
+                                        req.is_connection_closed));
             });
 
     svr.Get("/api/getcommits",
