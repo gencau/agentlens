@@ -17,7 +17,7 @@ namespace
 {
     const std::filesystem::path TOPICS_FILENAME = "topics.json";
     // Version of topics.json; raise it when the results change.
-    constexpr int TOPICS_VERSION = 2;
+    constexpr int TOPICS_VERSION = 3;
     // How many of the headings that matched no topic the reply lists, most frequent first.
     constexpr size_t MAX_UNCLASSIFIED = 40;
 
@@ -126,8 +126,8 @@ ApiResponse handleTopics(const std::string& repoName, const std::string& sha)
     const bool complete = filesRead == static_cast<int>(files.size());
     reply["complete"] = complete;
 
-    // Saved when every file was read: a later request reads the others.
-    if (complete)
+    // Cache results only after listing the whole tree and reading every file.
+    if (complete && repoSnap->getFetchComplete())
     {
         if (const std::error_code ec = store.saveJson(repoName, metadata.commitSha, TOPICS_FILENAME, reply))
             logLine("could not save topics of " + repoName + ": " + ec.message());

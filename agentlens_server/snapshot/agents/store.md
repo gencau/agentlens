@@ -13,6 +13,7 @@ The default root is `/tmp/agentlens`; tests pass a temp folder to the constructo
   .tmp/                          temp files for atomic writes (TEMP_SYNC_FOLDER)
   <owner>/<repo>/                "name" is owner/repo
     <filename>                   repo-wide JSON (saveRepoJson)
+    trees/<treeSha>.json         relative directory listing shared across commits
     blobs/<blobSha>              file contents (saveBlob)
     commit-files/<sha>.json      files a commit changed (saveCommitFiles)
     <commitSha>/                 one snapshot

@@ -48,7 +48,8 @@ struct GitHubRepos
 };
 
 extern GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo);
-extern std::tuple<GitHubResponse, bool> getGitHubTree(std::string_view repo_string, std::string_view commitSha);
+// One GitHub tree request. The response can be truncated.
+extern GitHubResponse fetchGitHubTree(std::string_view repo_string, std::string_view treeSha, bool recursive);
 extern std::tuple<GitHubResponse, std::optional<GitHubRepos>> getReposForOwner(const std::string& owner);
 extern GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata);
 // One file in a commit: its path, how it changed ("added", "modified", "removed",

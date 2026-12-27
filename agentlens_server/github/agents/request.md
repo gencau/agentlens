@@ -43,14 +43,11 @@ It only answers when `status == "ahead"`, i.e. head is base plus new commits. In
 
 - `getBlobText` uses the `application/vnd.github.raw+json` media type for this request only, so GitHub returns the blob's bytes as they are instead of base64 inside JSON.
 - `getSymlinkTarget` is `getBlobText`: a symlink's blob holds just the path it points to, e.g. `AGENTS.md` or `../AGENTS.md`.
-### Truncated trees (`getGitHubTree`)
 
-- GitHub cuts a recursive tree listing at a fixed size (about 7 MB, or 100,000 entries) and sets `"truncated": true`. Asking again gives the same cut, so a second try doesn't help.
-- When that happens, `listTreeInParts` lists the tree folder by folder, as GitHub's docs suggest: the root without recursion, then each folder recursively, splitting again any folder that is itself truncated. Paths of the parts are prefixed with their folder so the result looks like one recursive listing.
-- Measured in December 2026: PostHog/posthog needed 47 extra requests (59,851 entries in the truncated listing, 89,254 in full), dotnet/runtime 20, microsoft/typescript-go 14. One level of splitting was enough except in dotnet/runtime (two). The first fetch takes 10 to 25 s on those repos.
-- `MAX_TREE_REQUESTS = 100` caps the extra requests so one huge repository can't use up the hourly limit (5,000 requests). If the cap is reached or any part fails, the truncated listing is returned with `complete = false`, as before this fallback existed.
-- `fetchTree` with a commit sha works for the root: GitHub accepts a commit sha where a tree sha is expected.
-- Callers should go through `getRepoTree` (`core/repo_tree.cpp`), which saves the tree per commit, rather than calling `getGitHubTree` directly.
+### Tree requests (`fetchGitHubTree`)
+
+- Request a single listing by commit SHA or directory tree SHA. A recursive response can be truncated. The caller in `core/repo_tree.cpp` handles splitting, caching, path prefixes and the request budget.
+- Before directory caching, PostHog/posthog needed 47 extra requests, dotnet/runtime 20 and microsoft/typescript-go 14 in December 2026. The tree walk moved to `core` so the GitHub client can stay independent of the snapshot store.
 
 ## Gotchas
 

@@ -20,7 +20,7 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
   - a file with unread entries, listed.
 
   To see the lines again, delete the commit's `permissions.json` or raise `PERMISSIONS_VERSION`.
-- `permissions.json` is saved only when every file under the cap was read; otherwise a later request reads the rest.
+- `permissions.json` is saved only when the snapshot is complete and every file under the cap was read.
 
 ### Version and limits
 
@@ -31,6 +31,7 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
   - 4: `differences` became `comparisons`. These count the rules that cover a subject and have a `differs` flag, and they also keep subjects that every agent denies or asks about alike.
   - 5: only the agents the repository has files of their own for are compared (`configured`, collected from every config file's `written_for`, not only the files read for permissions).
   - 6: Findings uses `broad_grants` with narrower exceptions and `sole_for` on each conflict. Comparisons include unanimous grants and an `action` so distinct actions on the same subject can have different decisions.
+  - 7: discard older results that could omit files found when a partial tree is completed at the same commit.
 - `MAX_PERMISSIONS_FILE_SIZE = 256 KiB`: larger files are not read.
 
 ## Permission history

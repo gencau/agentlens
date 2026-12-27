@@ -115,6 +115,8 @@ function showHint(message, isError = false) {
 
 // ---- Analysis ---------------------------------------------------------------
 
+let backgroundScan = null;
+
 form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (button.disabled) return;  // an analysis is already running
@@ -124,10 +126,13 @@ form.addEventListener("submit", async (event) => {
     // results: the field is unlinked from it until the user types again.
     input.removeAttribute("list");
 
+    backgroundScan?.abort();
     button.disabled = true;
     results.replaceChildren(waiting("Analyzing " + repo + "… A large repository can take a while the first time.", false));
     try {
-        showResults(await getJson("/api/analyze?repo=" + encodeURIComponent(repo)));
+        const data = await getJson("/api/analyze?repo=" + encodeURIComponent(repo) + "&preview=1");
+        const notice = showResults(data);
+        if (data.complete === false) continueAnalysis(data, notice);
     } catch (err) {
         showError(err.message);
     } finally {
@@ -135,11 +140,69 @@ form.addEventListener("submit", async (event) => {
     }
 });
 
+// Fetch one batch at a time for the commit shown on screen.
+async function finishScan(data, signal, update) {
+    const url = "/api/analyze?repo=" + encodeURIComponent(data.repository) + "&sha=" + encodeURIComponent(data.sha);
+    let directories = 0;
+    while (!signal.aborted) {
+        const next = await getJson(url, signal);
+        if (signal.aborted) return;
+        if (next.repository !== data.repository || next.sha !== data.sha) {
+            throw new Error("The server returned a different repository or commit.");
+        }
+        if (next.complete === true) return { ...next, branch: data.branch };
+        if (!Number.isInteger(next.directories) || next.directories <= directories) {
+            throw new Error("The scan stopped making progress.");
+        }
+        directories = next.directories;
+        update(directories);
+    }
+}
+
+async function continueAnalysis(data, notice) {
+    const scan = new AbortController();
+    backgroundScan = scan;
+    const message = element("span", "Partial results. Scanning remaining directories in the background…");
+    message.setAttribute("role", "status");
+    const elapsed = element("span", "");
+    elapsed.setAttribute("aria-hidden", "true");
+    const started = Date.now();
+    const timer = setInterval(() => {
+        elapsed.textContent = " " + Math.floor((Date.now() - started) / 1000) + "s";
+    }, 1000);
+    const stop = element("button", "Stop", "text-button");
+    stop.type = "button";
+    stop.addEventListener("click", () => scan.abort());
+    notice.replaceChildren(message, elapsed, " · ", stop);
+
+    let problem = "";
+    try {
+        const complete = await finishScan(data, scan.signal, (count) => {
+            message.textContent = "Partial results. Scanning in the background… " + count.toLocaleString() + " directory listings checked.";
+        });
+        if (complete && notice.isConnected) {
+            showResults(complete, true);
+            return;
+        }
+    } catch (err) {
+        problem = err.message;
+    } finally {
+        clearInterval(timer);
+        if (backgroundScan === scan) backgroundScan = null;
+    }
+    if (!notice.isConnected) return;
+    message.textContent = scan.signal.aborted ? "Scan stopped. Showing partial results." : "Showing partial results. " + problem;
+    const retry = element("button", scan.signal.aborted ? "Resume" : "Try again", "text-button");
+    retry.type = "button";
+    retry.addEventListener("click", () => continueAnalysis(data, notice));
+    notice.replaceChildren(message, " ", retry);
+}
+
 // GETs a JSON reply. Throws an Error with a message fit for display on failure.
-async function getJson(url) {
+async function getJson(url, signal) {
     let response;
     try {
-        response = await fetch(url);
+        response = await fetch(url, { signal });
     } catch (err) {
         throw new Error("Could not reach the AgentLens server (" + err.message + ").");
     }
@@ -250,7 +313,7 @@ function repoQuery(repo) {
     return "repo=" + encodeURIComponent(repo) + (sha ? "&sha=" + encodeURIComponent(sha) : "");
 }
 
-function showResults(data) {
+function showResults(data, refresh = false) {
     analyzed = { repo: data.repository || "", sha: typeof data.sha === "string" ? data.sha : "" };
     const files = data.files || [];
     const groups = groupByType(files);
@@ -258,23 +321,28 @@ function showResults(data) {
 
     // Each analysis starts with both cards closed and on their first tab. Reset before the
     // summary is built, since its buttons show maintenanceOpen and analyticsOpen.
-    analyticsOpen = false;
-    maintenanceOpen = false;
-    maintenanceTab = 0;
-    analyticsTab = 0;
+    if (!refresh) {
+        analyticsOpen = false;
+        maintenanceOpen = false;
+        maintenanceTab = 0;
+        analyticsTab = 0;
+    }
+    commitsInFlight = null;
     const children = [buildSummary(data, files)];
-
-    if (data.complete === false) {
-        children.push(element("p",
-            "This repository's file tree is too large to list completely, so some files may be missing.",
-            "notice"));
+    const notice = element("div", "", "notice");
+    if (data.complete === false) children.push(notice);
+    if (refresh) {
+        notice.setAttribute("role", "status");
+        notice.textContent = "Scan complete. Results now include the full file list.";
+        children.push(notice);
     }
 
     children.push(buildAnalytics(analytics, files, groups, data.repository, data.branch));
     children.push(buildMaintenance(data.repository, files));
 
     if (files.length === 0) {
-        children.push(element("p", "No agent configuration files found.", "message"));
+        children.push(element("p", data.complete === false ? "No agent configuration files found so far." :
+            "No agent configuration files found.", "message"));
     } else {
         const tiles = document.createElement("div");
         tiles.className = "tiles";
@@ -285,6 +353,9 @@ function showResults(data) {
     }
 
     results.replaceChildren(...children);
+    if (refresh && analyticsOpen) loadAnalyticsTab(analyticsTab);
+    if (refresh && maintenanceOpen) loadMaintenance(data.repository);
+    return notice;
 }
 
 function buildSummary(data, files) {
@@ -615,6 +686,7 @@ async function loadMaintenance(repo) {
     let content;
     try {
         const data = await getCommits(repo);
+        if (request !== maintenanceRequest || !body.isConnected) return;
         content = maintenanceContent(data, repo);
     } catch (err) {
         content = [element("p", err.message, "analytics-note error")];

@@ -34,7 +34,7 @@ namespace
     constexpr int MAX_COMMIT_DETAILS = 200;
     const std::filesystem::path CODE_EVOLUTION_FILENAME = "code.json";
     // Version of code.json; raise it when the results change.
-    constexpr int CODE_EVOLUTION_VERSION = 5;
+    constexpr int CODE_EVOLUTION_VERSION = 6;
 
     // Multi-threaded fetch settings
     constexpr int GITHUB_WORKERS = 3;
@@ -721,9 +721,8 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
         complete = complete && scope.complete;
     reply["complete"] = complete;
 
-    // Saved unless a later request would get further: after MAX_COMMIT_DETAILS, a failure
-    // or an interrupted history.
-    if (!retryLater && !failed && !hasInterrupted(commits))
+    // Cache the final counts only after listing the whole tree and finishing the history work.
+    if (repoSnap->getFetchComplete() && haveTree && !retryLater && !failed && !hasInterrupted(commits))
     {
         if (const std::error_code ec = store.saveJson(repoName, metadata.commitSha, CODE_EVOLUTION_FILENAME, reply))
             logLine("could not save code evolution of " + repoName + ": " + ec.message());

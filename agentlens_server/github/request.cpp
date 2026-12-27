@@ -1,6 +1,5 @@
 #include "request.h"
 #include "commit.h"
-#include "../logging/logging.h"
 #include <httplib.h>
 #include <algorithm>
 #include <cctype>
@@ -27,9 +26,6 @@ static constexpr int COMMITS_PER_PAGE = 100;
 // How many commits one path's history query returns. A path with more makes the answer
 // incomplete.
 constexpr int COMMITS_PER_PATH = 100;
-
-// The most extra requests made to list a tree GitHub truncated, folder by folder.
-static constexpr int MAX_TREE_REQUESTS = 100;
 
 // GitHub lists at most 300 changed files in a comparison.
 constexpr size_t MAX_COMPARE_FILES = 300;
@@ -238,9 +234,9 @@ GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defa
 }
 
 // Gets a tree: every entry under it (recursive) or only its own entries.
-static GitHubResponse fetchTree(Client& client, std::string_view repo_string, std::string_view treeSha,
-                                bool recursive)
+GitHubResponse fetchGitHubTree(std::string_view repo_string, std::string_view treeSha, bool recursive)
 {
+    Client& client = githubClient();
     std::string url = "/repos/" + std::string(repo_string) + "/git/trees/" + std::string(treeSha);
     if (recursive)
         url += "?recursive=1";
@@ -249,91 +245,6 @@ static GitHubResponse fetchTree(Client& client, std::string_view repo_string, st
     GitHubResponse response;
     isResponseValid(res, response);
     return response;
-}
-
-// True if the listing has a "tree" array and GitHub didn't truncate it.
-static bool isTreeComplete(const json& body)
-{
-    return body.is_object() && body.value("truncated", true) == false &&
-           body.contains("tree") && body["tree"].is_array();
-}
-
-// Appends the entries of a tree listing to `entries`, with `prefix` in front of their paths.
-static void addTreeEntries(const json& listing, const std::string& prefix, json& entries)
-{
-    for (const json& entry : listing.at("tree"))
-    {
-        if (!entry.is_object() || !entry.contains("path") || !entry["path"].is_string())
-            continue;
-        json copy = entry;
-        copy["path"] = prefix + entry["path"].get<std::string>();
-        entries.push_back(copy);
-    }
-}
-
-// Lists the tree `treeSha`, found at `prefix`, folder by folder: its own entries, then each
-// subfolder recursively, splitting again a subfolder GitHub truncates too.
-// Returns false if a request failed or more than `requestsLeft` requests were needed.
-static bool listTreeInParts(Client& client, std::string_view repo_string, const std::string& treeSha,
-                            const std::string& prefix, json& entries, int& requestsLeft)
-{
-    if (requestsLeft <= 0)
-        return false;
-    --requestsLeft;
-    GitHubResponse folder = fetchTree(client, repo_string, treeSha, false);
-    if (!folder.ok() || !isTreeComplete(folder.body))
-        return false;
-    addTreeEntries(folder.body, prefix, entries);
-
-    for (const json& entry : folder.body.at("tree"))
-    {
-        if (!entry.is_object() || entry.value("type", "") != "tree" ||
-            !entry.contains("path") || !entry["path"].is_string() ||
-            !entry.contains("sha") || !entry["sha"].is_string())
-            continue;
-
-        const std::string subfolderPrefix = prefix + entry["path"].get<std::string>() + "/";
-        const std::string subfolderSha = entry["sha"].get<std::string>();
-        if (requestsLeft <= 0)
-            return false;
-        --requestsLeft;
-        GitHubResponse subfolder = fetchTree(client, repo_string, subfolderSha, true);
-        if (!subfolder.ok())
-            return false;
-
-        if (isTreeComplete(subfolder.body))
-            addTreeEntries(subfolder.body, subfolderPrefix, entries);
-        else if (!listTreeInParts(client, repo_string, subfolderSha, subfolderPrefix, entries, requestsLeft))
-            return false;
-    }
-    return true;
-}
-
-tuple<GitHubResponse, bool> getGitHubTree(std::string_view repo_string, std::string_view commitSha)
-{
-    Client& client = githubClient();
-
-    GitHubResponse response = fetchTree(client, repo_string, commitSha, true);
-    if (!response.ok())
-        return {response, false};
-    if (isTreeComplete(response.body))
-        return {response, true};
-
-    // Truncated: list it again folder by folder. If that fails, keep the truncated listing.
-    json entries = json::array();
-    int requestsLeft = MAX_TREE_REQUESTS;
-    if (!listTreeInParts(client, repo_string, std::string(commitSha), "", entries, requestsLeft))
-    {
-        logLine("tree of " + std::string(repo_string) + " is truncated: listing it folder by folder failed after " +
-                std::to_string(MAX_TREE_REQUESTS - requestsLeft) + " requests");
-        return {response, false};
-    }
-
-    logLine("tree of " + std::string(repo_string) + " was truncated: listed folder by folder in " +
-            std::to_string(MAX_TREE_REQUESTS - requestsLeft) + " more requests");
-    response.body["tree"] = std::move(entries);
-    response.body["truncated"] = false;
-    return {response, true};
 }
 
 // The raw media type returns the blob's bytes as is, instead of base64 inside JSON.

@@ -1,5 +1,6 @@
 #include "repo_handlers.h"
 #include "../core/analyze.h"
+#include "../core/repo_tree.h"
 
 #include "../snapshot/store.h"
 #include "../logging/logging.h"
@@ -82,24 +83,35 @@ ApiResponse handleRepos(const std::string &owner)
     return jsonResponse(200, reply);
 }
 
-ApiResponse handleAnalyze(const std::string &repoName)
+ApiResponse handleAnalyze(const std::string &repoName, const std::string &sha, bool preview,
+                          const std::function<bool()>& disconnected)
 {
-    GitHubRepo gitHubRepo;
-    if (auto error = fetchBranchHead(repoName, gitHubRepo))
-        return *error;
-
-    const GitHubMetadata &metadata = gitHubRepo.m_metadata;
-
     JsonSnapshotStore store;
-    auto repoSnap = store.load(repoName, metadata.commitSha);
+    GitHubMetadata metadata;
+    std::optional<RepoSnapshot> repoSnap;
+    if (sha.empty())
+    {
+        GitHubRepo repo;
+        if (auto error = fetchBranchHead(repoName, repo))
+            return *error;
+        metadata = repo.m_metadata;
+        repoSnap = store.load(repoName, metadata.commitSha);
+    }
+    else
+    {
+        if (auto error = loadSnapshot(repoName, sha, store, metadata, repoSnap))
+            return *error;
+        preview = false;
+    }
+
     // Classified by older rules: the tree is fetched and classified again below.
     if (repoSnap && !store.isClassifiedByCurrentRules(repoName, metadata.commitSha))
     {
         logLine("snapshot of " + repoName + "@" + metadata.commitSha + " was classified by older rules");
         repoSnap.reset();
     }
-    // Made from a truncated tree: analysed again, from the saved tree.json if there is one.
-    if (repoSnap && !repoSnap->getFetchComplete())
+    // Resume an incomplete listing using any directory trees already saved.
+    if (repoSnap && !repoSnap->getFetchComplete() && !preview)
     {
         logLine("snapshot of " + repoName + "@" + metadata.commitSha + " was made from a truncated tree");
         repoSnap.reset();
@@ -117,13 +129,22 @@ ApiResponse handleAnalyze(const std::string &repoName)
     }
     else
     {
-        // No snapshot: fetch the tree from GitHub, then cache it.
-        auto [treeResponse, analyzedRepo] = getAnalyzedRepo(repoName, metadata.commitSha, store);
-        if (!treeResponse.ok() || !analyzedRepo)
+        TreeProgress progress;
+        progress.disconnected = disconnected;
+        const TreeMode mode = preview ? TreeMode::Preview : TreeMode::Resume;
+        auto [treeResponse, treeComplete] = getRepoTree(repoName, metadata.commitSha, store, mode, &progress);
+        if (!treeResponse.ok())
             return errorResponse(treeResponse.responseStatus, treeResponse.error);
 
-        collection = std::move(analyzedRepo->m_collection);
-        complete = analyzedRepo->m_complete;
+        if (!sha.empty() && !treeComplete)
+        {
+            if (!progress.more)
+                return errorResponse(502, progress.error.empty() ? "Could not finish listing the repository" : progress.error);
+            return jsonResponse(200, {{"repository", repoName}, {"sha", sha}, {"complete", false},
+                                      {"directories", progress.directories}});
+        }
+        collection = classifyTree(repoName, treeResponse.body);
+        complete = treeComplete;
         saveConfigSnapshot(repoName, metadata, collection, complete);   // takes a copy
     }
 

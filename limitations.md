@@ -18,7 +18,8 @@ The values in the last section are the current constants in the code. Change the
   - `AGENTS.md` is not listed as read by Claude, because Claude Code reads it only when there is no `CLAUDE.md`, which a path rule can't express;
   - a bare `plugin.json` counts as a plugin only when its folder also holds plugin files, since other tools use the same file name.
 - **Not recognized:** `.vscode/settings.json`, though it can hold Copilot's tool approvals, because most repositories have it for editor settings only; and the `.grok/` files of "Grok Build", the name Cursor's docs now use, until it is clear whether that is a separate agent.
-- **Very large trees.** GitHub cuts a file listing at about 100,000 entries or 7 MB. AgentLens then lists the tree folder by folder, with at most 100 extra requests. A repository that needs more, or where a part fails, is analyzed from the cut listing, and some files may be missing. That listing is kept for the commit, so a part that failed is not retried until the branch moves.
+- **Very large trees.** GitHub cuts a file listing at about 100,000 entries or 7 MB. The page shows partial results and scans the remaining directories in the background while the page is open. Each batch makes up to 100 extra requests. A scan can use several batches and consume a substantial share of the GitHub quota. The count updates between batches. Completed directory listings are reused across commits when their Git tree SHA matches.
+- **Stopping and resuming.** Stop keeps the partial results visible. A request already sent to GitHub can still finish. The scan also stops on errors or lack of progress. Resume or Try again continues at the same commit. Opening a different repository cancels the previous scan. The page refreshes the file list and open tabs when the full tree is ready.
 - **Symlink targets.** For at most 50 symlinked configuration files per analysis, AgentLens looks up where the link points. Beyond that, a link is still shown as a link, but its target is unknown.
 
 ## Commit histories
@@ -123,7 +124,7 @@ What configuration files allow, ask about or deny, compared across agents (Analy
 ## Caching and the server
 
 - **Results are cached per commit, forever.** A commit never changes, so a finished result is reused. Partial results are not saved, so a reload continues. A result computed by older rules is recomputed once its version number is raised.
-- **Cache in `/tmp/agentlens`.** It is cleared on reboot, has no size limit and is never pruned. The file tree of a large repository takes about 10 MB per analyzed commit.
+- **Cache in `/tmp/agentlens`.** It is cleared on reboot, has no size limit and is never pruned. A large repository can take 10 MB or more per commit for file listings. Repositories that require separate directory requests also store those listings once per distinct tree SHA.
 - **One user, local only.** The server listens on `localhost:8080` and is not built for concurrent users: two requests for the same commit at the same time may both fetch from GitHub.
 - **Owner listing:** the 300 most recently pushed repositories of an owner are listed.
 
@@ -131,7 +132,7 @@ What configuration files allow, ask about or deny, compared across agents (Analy
 
 | Limit | Value | Where |
 |---|---|---|
-| Extra requests to list a cut tree | 100 | `MAX_TREE_REQUESTS`, `github/request.cpp` |
+| Extra requests per batch to list a cut tree | 100 | `MAX_TREE_REQUESTS`, `core/repo_tree.cpp` |
 | Symlink targets per analysis | 50 | `MAX_SYMLINK_TARGETS`, `core/analyze.cpp` |
 | Commits per file or folder | 500 (5 × 100) | `MAX_COMMIT_PAGES`, `github/request.cpp` |
 | Repositories per owner | 300 (3 × 100) | `MAX_REPO_PAGES`, `github/request.cpp` |

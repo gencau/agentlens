@@ -17,7 +17,7 @@ namespace
 {
     const std::filesystem::path PERMISSIONS_FILENAME = "permissions.json";
     // Version of permissions.json; raise it when the results change.
-    constexpr int PERMISSIONS_VERSION = 6;
+    constexpr int PERMISSIONS_VERSION = 7;
     // Larger files are not read: configuration files are small, and every file is parsed.
     constexpr std::uintmax_t MAX_PERMISSIONS_FILE_SIZE = 256 * 1024;
 
@@ -139,8 +139,8 @@ ApiResponse handlePermissions(const std::string& repoName, const std::string& sh
     reply["files_read"] = snapshot.read;
     reply["complete"] = snapshot.complete;
 
-    // Saved when every file was read: a later request reads the others.
-    if (snapshot.complete)
+    // Cache results only after listing the whole tree and reading every eligible file.
+    if (snapshot.complete && repoSnap->getFetchComplete())
     {
         if (const std::error_code ec = store.saveJson(repoName, metadata.commitSha, PERMISSIONS_FILENAME, reply))
             logLine("could not save permissions of " + repoName + ": " + ec.message());

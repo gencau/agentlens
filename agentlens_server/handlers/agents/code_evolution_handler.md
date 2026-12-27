@@ -28,7 +28,7 @@ The handler of `/api/codeevolution`. It fetches each config folder's commits and
   - **How the threads share data.** Inputs (`shas`, the repository name, the store) are only read while the threads run. Each thread writes only the result slots of the commits it took (`files[i]`, `fetched[i]`). `fetched` is a `std::vector<char>`, not `std::vector<bool>`, because `vector<bool>` packs 8 values into a byte and two threads writing neighbours would write the same byte. The next index and `failed` are atomics, and the first error message is guarded by a mutex. After `join`, the main thread moves the results into `filesBySha`.
   - What the workers call is already thread-safe: each thread has its own GitHub connection (`githubClient` is `thread_local`, see `github/agents/request.md`), each passes its own request counter to `getCommitFilesCached`, the store writes each file through a temp file and a rename, and `logLine` has a mutex.
   - Everything in `toFetch` needs a request: cached commits were read in phase 1 and duplicates removed in phase 2. So `toFetch.size()` is what `MAX_COMMIT_DETAILS` limits, and `detailRequests` counts the commits fetched (a failed request isn't counted).
-- Saving: not saved when a later request would get further: `MAX_COMMIT_DETAILS` reached (the commit files fetched so far are cached, so the next request continues), a failure, or an interrupted history. A folder cut off at GitHub's page limit is saved anyway, because the next request would stop at the same place.
+- Save the final result only with a complete snapshot and tree, no interrupted histories or failures and no work left at the request limit. Complete folder answers can still be reused independently.
 
 ### Version and limits
 
@@ -37,6 +37,7 @@ The handler of `/api/codeevolution`. It fetches each config folder's commits and
   - 3: one entry per config file (instead of per folder).
   - 4: only context files and rules are compared (see `isComparedWithCode` in analytics/agents/code_evolution.md); the other config files are listed in `not_compared` (path, type, link), so the page can say which files were left out and why.
   - 5: a rule's globs narrow its scope; each entry has `globs`, and `code-folders.json` has `touched_matching`.
+  - 6: discard older results that could omit files found when a partial tree is completed at the same commit.
 - `MAX_NON_SOURCE_PATHS = 300`: the most docs/lockfiles/config files in a folder for which code evolution asks GitHub "which commits touched these". `getCommitsTouching` sends 15 paths per GraphQL query, so 300 is at most 20 queries. Above it, every commit's files are fetched instead.
 - `MAX_GLOB_PATHS = 300`: the most source files a rule's globs may match for code evolution to ask GitHub which commits touched them (at most 20 GraphQL queries per glob set, like `MAX_NON_SOURCE_PATHS`). Above it, the folder's commits have their files fetched.
 - `MAX_COMMIT_DETAILS = 200`: commits whose file lists one code evolution request may fetch (one REST request each; cached ones are free).

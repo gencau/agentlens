@@ -56,6 +56,9 @@ target_compile_definitions(agentlens_server PRIVATE
 
 add_executable(agentlens_server_tests
     tests/snapshot_test.cpp
+    tests/repo_tree_test.cpp
+    core/repo_tree.cpp
+    logging/logging.cpp
     tests/drift_test.cpp
     tests/introductions_test.cpp
     tests/permission_history_test.cpp

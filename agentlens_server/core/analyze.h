@@ -20,3 +20,6 @@ class JsonSnapshotStore;
 std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getAnalyzedRepo(const std::string& repoName,
                                                                         const std::string& commitSha,
                                                                         JsonSnapshotStore& store);
+
+// Classify a tree already fetched for this analysis.
+ConfigFileCollection classifyTree(const std::string& repoName, const nlohmann::json& tree);

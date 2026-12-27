@@ -22,7 +22,13 @@ std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getAnalyzedRepo(const st
         return {treeResponse, std::nullopt};
     }
 
-    const std::vector<GitHubTreeFile> files = parseFilesFromJson(treeResponse.body);
+    auto collection = classifyTree(repoName, treeResponse.body);
+    return {std::move(treeResponse), AnalyzedRepo{std::move(collection), complete}};
+}
+
+ConfigFileCollection classifyTree(const std::string& repoName, const json& tree)
+{
+    const std::vector<GitHubTreeFile> files = parseFilesFromJson(tree);
     std::vector<std::filesystem::path> paths;
     for (const auto &file : files)
         paths.push_back(file.path);
@@ -59,5 +65,5 @@ std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getAnalyzedRepo(const st
         }
         collection.addConfig(cfgFile);
     }
-    return {treeResponse, AnalyzedRepo{collection, complete}};
+    return collection;
 }
