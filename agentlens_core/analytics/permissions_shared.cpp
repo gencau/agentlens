@@ -34,7 +34,6 @@ FilePermissions readSharedPermissions(const ConfigFile& file, const std::string&
     allowed.appliesTo = Agent::Copilot;
     allowed.scope = Scope::Skill;
     allowed.key = "allowed-tools";
-    allowed.note = "pre-approved while it runs";
     addRules(result, allowed, toolList(valueAt(document, "allowed-tools")), true);
     return result;
 }

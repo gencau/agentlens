@@ -113,7 +113,6 @@ FilePermissions readCopilotPermissions(const ConfigFile& file, const std::string
         PermissionRule allowed = baseRule(source);
         allowed.scope = Scope::Skill;
         allowed.key = "allowed-tools";
-        allowed.note = "pre-approved while it runs";
         addRules(result, allowed, toolList(valueAt(document, "allowed-tools")), true);
     }
     else

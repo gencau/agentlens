@@ -1325,6 +1325,115 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
     color: var(--text);
 }
 
+/* ---- Permissions (permissionsContent in scripts.js) ---------------------------- */
+
+.permissions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.permissions .scope-note { margin: 0; }
+
+/* "In this repository": each rule counted once, then what is denied or asked about. */
+.permission-overview {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.permission-overview .permission-heading { margin: 4px 0 0; }
+.permission-overview .permission-heading:first-child { margin: 0; color: var(--text); }
+
+/* The agents a file or a line applies to: "Claude · Copilot". */
+.permission-agents {
+    color: var(--accent-strong);
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.permission-heading {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.permission-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+}
+
+/* A file's type after its path: "● Settings". */
+.permission-line .mirror-detail .type-swatch { margin-right: 5px; }
+
+/* A pattern, value or command as written in the file. */
+.permission-pattern {
+    padding: 0 5px;
+    border-radius: var(--radius);
+    background: var(--surface-muted);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+.permission-run { max-width: 100%; }
+
+.permission-name { font-weight: 600; font-size: 0.9rem; }
+
+.permission-target {
+    padding: 0 7px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+.permission-note {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+.permission-row.no-effect .permission-pattern { color: var(--muted); }
+
+/* After trust, no effect, not written, Claude syntax, turned off. The words say it; the
+   border only helps tell them apart. */
+.permission-badge {
+    padding: 0 7px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.permission-badge[title] { cursor: help; }
+.permission-badge.trust { border-color: var(--status-warning); color: var(--text); }
+.permission-badge.no-effect { background: var(--surface-muted); }
+.permission-badge.implicit { border-style: dashed; }
+.permission-badge.off { border-color: var(--status-serious); color: var(--text); }
+
+/* What a line is: "refused", "tools", "hook". */
+.permission-label {
+    min-width: 7.5em;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.permission-every { font-size: 0.85rem; font-weight: 500; }
+
+.permission-more { margin-top: 6px; }
+
 /* ---- Activity by file (activityGrid in scripts.js) ---------------------------- */
 
 .activity-head {

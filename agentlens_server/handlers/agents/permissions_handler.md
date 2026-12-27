@@ -25,4 +25,5 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
 
 - `PERMISSIONS_VERSION` (permissions.json): raise it when a reader in `agentlens_core/analytics/permissions*.cpp`, `combinePermissions` or the reply changes.
   - 1: first version. It covers the five agents' settings, rules, policy, ignore, hook and MCP files and frontmatter.
+  - 2: the notes on skills' and commands' `allowed-tools` and `disallowed-tools` no longer repeat what the rule says ("pre-approved while it runs"). The page labels these lines itself.
 - `MAX_PERMISSIONS_FILE_SIZE = 256 KiB`: larger files are not read.

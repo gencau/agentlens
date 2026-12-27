@@ -1838,7 +1838,7 @@ function svgElement(tag, attributes, text) {
 
 let analyticsOpen = false;   // closed again for each analysis
 
-let analyticsTab = 0;         // 0: Overview, 1: Timeline, 2: Topics; back to 0 for each analysis
+let analyticsTab = 0;         // 0: Overview, 1: Timeline, 2: Topics, 3: Permissions; back to 0 for each analysis
 
 function setAnalyticsOpen(open) {
     analyticsOpen = open;
@@ -1853,11 +1853,13 @@ function setAnalyticsOpen(open) {
 function loadAnalyticsTab(i) {
     if (i === 1) loadIntroductions();
     if (i === 2) loadTopics();
+    if (i === 3) loadPermissions();
 }
 
-// Three tabs: Overview (size, types, location, from the analysis), Timeline (when each
-// type was introduced, from the commit history) and Topics (what the context files talk
-// about, from their headings). The last two are fetched the first time they show.
+// Four tabs: Overview (size, types, location, from the analysis), Timeline (when each
+// type was introduced, from the commit history), Topics (what the context files talk
+// about, from their headings) and Permissions (what the configuration allows, asks about
+// or denies, per agent). The last three are fetched the first time they show.
 function buildAnalytics(analytics, files, groups, repo, branch) {
     const fileCount = files.length;
     const card = cardShell("analytics-card", "icon-analytics", "Analytics", () => {
@@ -1878,6 +1880,7 @@ function buildAnalytics(analytics, files, groups, repo, branch) {
         { label: "Overview", panel: grid },
         { label: "Timeline", panel: introductionsBox(repo, branch) },
         { label: "Topics", panel: topicsBox(repo) },
+        { label: "Permissions", panel: permissionsBox(repo) },
     ];
     card.appendChild(tabs("analytics", panels, analyticsTab, (i) => {
         analyticsTab = i;
@@ -2156,6 +2159,494 @@ function unclassifiedHeadings(unclassified) {
         list.appendChild(item);
     }
     group.appendChild(list);
+    return group;
+}
+
+// ---- Permissions ---------------------------------------------------------------------
+// Reads /api/permissions, as written by agentlens_server/handlers/permissions_handler.cpp
+// and agentlens_core/analytics/permissions.cpp (to_json):
+//   rules:   [{ source, dialect, applies_to, scope, key, decision, effect, target, pattern,
+//               implicit, status, note }]
+//   modes:   [{ source, dialect, applies_to, scope, key, value, status, note }]
+//   hooks:   [{ source, dialect, applies_to, scope, event, matcher, condition, run, status }]
+//   servers: [{ source, dialect, applies_to, scope, name, remote, run, status, note,
+//               disabled_for, disabled_by }]
+//   files:   [{ path, link, type, written_for, read, too_large, ok, unread }]
+//   files_read, complete
+// Each record is shown once, with the agents in its applies_to; the agent filter keeps
+// those that apply to one agent. Fetched the first time the Permissions tab shows, once
+// per analysis.
+
+const permissions = { box: null, repo: "", loaded: false, request: 0 };
+
+// Rows of a list shown before its "Show all" button.
+const PERMISSION_ROWS = 10;
+
+// Parts of a server note ("a; b") that only say why a record has its status: they go in
+// the status badge's tooltip instead of under the row. Written by the readers in
+// agentlens_core/analytics/permissions_*.cpp.
+const STATUS_REASONS = [
+    "applies once the user trusts the folder",
+    "Codex reads the project's .codex folder once the user trusts it",
+    "Gemini ignores project settings in an untrusted folder",
+    "Gemini doesn't load a project's policies yet",
+    "Claude Code asks each user before it uses a project's servers",
+];
+
+const STATUS_BADGES = {
+    needs_trust: { label: "after user trusts the repo", className: "trust", hint: "Applies once the user trusts the repository's folder." },
+    no_effect: { label: "no effect", className: "no-effect", hint: "The agent ignores this in a project file." },
+};
+
+// The overview's columns and rows.
+const STATUS_COLUMNS = [
+    { status: "active", label: "Applies right away" },
+    { status: "needs_trust", label: "After user trusts the repo" },
+    { status: "no_effect", label: "No effect" },
+];
+const DECISION_ROWS = [
+    { decision: "allow", label: "Allowed" },
+    { decision: "ask", label: "Asks first" },
+    { decision: "deny", label: "Denied" },
+];
+
+// The order of a file's lines: modes, then rules (deny first, as the agents check them),
+// hooks and MCP servers.
+const LINE_ORDER = ["mode", "deny", "ask", "allow", "hook", "server"];
+
+// The rules of a subagent, skill or command, one line per kind.
+const SCOPED_GROUPS = [
+    { label: "tools", effect: "availability", decision: "allow", hint: "The only tools it has." },
+    { label: "removed", effect: "availability", decision: "deny", hint: "Tools taken away from it." },
+    { label: "pre-approved", effect: "permission", decision: "allow", hint: "Run without asking while it runs." },
+    { label: "asks first", effect: "permission", decision: "ask", hint: "Asked about while it runs." },
+    { label: "refused", effect: "permission", decision: "deny", hint: "Refused while it runs." },
+];
+
+function permissionsBox(repo) {
+    const box = document.createElement("div");
+    box.className = "permissions";
+    Object.assign(permissions, { box, repo, loaded: false });
+    permissions.request++;   // a reply for an earlier box is ignored
+    return box;
+}
+
+async function loadPermissions() {
+    const { box, repo } = permissions;
+    if (!box || !repo || permissions.loaded) return;
+    permissions.loaded = true;
+    const request = permissions.request;
+    box.replaceChildren(waiting("Reading the permission files of " + repo + "…", true));
+
+    let content;
+    try {
+        content = permissionsContent(await getJson("/api/permissions?" + repoQuery(repo)));
+    } catch (err) {
+        permissions.loaded = false;   // try again next time the tab shows
+        content = [element("p", err.message, "analytics-note error")];
+    }
+    if (request === permissions.request) box.replaceChildren(...content);
+}
+
+// The objects of a list from the server that have a string field, the others skipped.
+function recordsWith(list, field) {
+    return Array.isArray(list) ? list.filter((r) => isObject(r) && typeof r[field] === "string") : [];
+}
+
+function appliesTo(record, agent) {
+    return Array.isArray(record.applies_to) && record.applies_to.includes(agent);
+}
+
+// The agents of records, in AGENT_ORDER.
+function agentsOf(records) {
+    return AGENT_ORDER.filter((agent) => records.some((r) => appliesTo(r, agent)));
+}
+
+// The scope callout, a caution, the agent filter over the overview and the files' blocks,
+// then the files read.
+function permissionsContent(data) {
+    const tag = (list, kind) => list.map((r) => ({ ...r, kind }));
+    const records = [
+        ...tag(recordsWith(data.rules, "pattern"), "rule"),
+        ...tag(recordsWith(data.modes, "key"), "mode"),
+        ...tag(recordsWith(data.hooks, "event"), "hook"),
+        ...tag(recordsWith(data.servers, "name"), "server"),
+    ];
+    const files = recordsWith(data.files, "path");
+    const content = [
+        scopeNote(["Command", "Subagent", "Skill", "Settings", "Hook", "MCP"],
+                  "Context files and rules hold instructions, not permissions."),
+        note("What the repository declares. User and managed settings, command-line flags and each " +
+             "user's trust choice can add to it or override it."),
+    ];
+    if (files.length === 0) {
+        content.push(note("No settings, subagent, skill, command, hook or MCP file to read."));
+        return content;
+    }
+    if (data.complete === false) content.push(note("Some files couldn't be read. Reload to try again."));
+
+    const agents = agentsOf(records);
+    if (agents.length === 0) {
+        content.push(note("None of these files declares a permission, a mode, a hook or an MCP server."));
+    } else {
+        const byPath = new Map(files.map((f) => [f.path, f]));
+        const view = document.createElement("div");
+        view.className = "permissions";
+        const show = (agent) => {
+            const shown = agent ? records.filter((r) => appliesTo(r, agent)) : records;
+            view.replaceChildren(permissionOverview(shown, agent, byPath), ...permissionFileList(shown, agent, byPath));
+        };
+        content.push(agentFilter(agents, records, show), view);
+        show(null);
+    }
+    content.push(permissionFiles(files));
+    return content;
+}
+
+// "All agents 57 · Claude 32 · Codex 7 ...": the pressed one decides what the view counts.
+function agentFilter(agents, records, onChange) {
+    const row = document.createElement("div");
+    row.className = "type-filter";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Show what applies to one agent");
+
+    const buttons = [];
+    const add = (label, count, agent) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "type-filter-button";
+        button.setAttribute("aria-pressed", String(agent === null));
+        button.append(label, element("span", NUMBER.format(count), "type-filter-count"));
+        button.addEventListener("click", () => {
+            for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+            onChange(agent);
+        });
+        buttons.push(button);
+        row.appendChild(button);
+    };
+    add("All agents", records.length, null);
+    for (const agent of agents) add(agent, records.filter((r) => appliesTo(r, agent)).length, agent);
+    return row;
+}
+
+// Each rule counted once, by decision and status; what is allowed, by target; the hooks,
+// servers and modes; then every rule that denies or asks, in full.
+function permissionOverview(records, agent, byPath) {
+    const box = document.createElement("div");
+    box.className = "permission-overview";
+    box.appendChild(element("h4", agent ? "What applies to " + agent : "In this repository", "permission-heading"));
+
+    const rules = records.filter((r) => r.kind === "rule");
+    const table = statsTable(["Rules", ...STATUS_COLUMNS.map((c) => c.label)]);
+    for (const { decision, label } of DECISION_ROWS) {
+        const decided = rules.filter((r) => r.decision === decision);
+        table.tBodies[0].appendChild(statRow(label, ...STATUS_COLUMNS.map((c) =>
+            countCell(decided.filter((r) => r.status === c.status).length))));
+    }
+    box.appendChild(table);
+
+    const allowed = allowedSummary(rules.filter((r) => r.decision === "allow"));
+    if (allowed) box.appendChild(note("Allowed: " + allowed + "."));
+    const others = othersSummary(records, agent);
+    if (others) box.appendChild(note("Also " + others + "."));
+
+    const strict = rules.filter((r) => r.decision !== "allow");
+    if (strict.length === 0) box.appendChild(note("Nothing is denied or asked about."));
+    for (const { decision, label } of DECISION_ROWS.filter((d) => d.decision !== "allow").reverse()) {
+        const list = strict.filter((r) => r.decision === decision);
+        if (list.length === 0) continue;
+        box.append(element("h4", label + " (" + list.length + ")", "permission-heading"),
+                   limitedList(list, (r) => recordLine(r, agent, null, byPath)));
+    }
+    return box;
+}
+
+// "file 18 · shell 5 · MCP 4 · every tool in 9 files", the most first.
+function allowedSummary(allows) {
+    const everyTool = new Set(allows.filter((r) => r.pattern === "*").map((r) => r.source));
+    const byTarget = new Map();
+    for (const rule of allows.filter((r) => r.pattern !== "*")) {
+        const target = typeof rule.target === "string" ? rule.target : "tool";
+        byTarget.set(target, (byTarget.get(target) || 0) + 1);
+    }
+    const parts = [...byTarget].sort((a, b) => b[1] - a[1]).map(([target, n]) => target + " " + n);
+    if (everyTool.size > 0) parts.push("every tool in " + plural(everyTool.size, "file"));
+    return parts.join(" · ");
+}
+
+// "3 hooks, all after user trusts the repo · 3 MCP servers, 1 turned off · 1 mode"
+function othersSummary(records, agent) {
+    const part = (kind, word) => {
+        const list = records.filter((r) => r.kind === kind);
+        if (list.length === 0) return "";
+        let text = plural(list.length, word);
+        const trust = list.filter((r) => r.status === "needs_trust").length;
+        if (trust > 0) text += ", " + countWord(trust, list.length) + "after user trusts the repo";
+        const off = list.filter((r) => isTurnedOff(r, agent)).length;
+        if (off > 0) text += ", " + countWord(off, list.length) + "turned off";
+        return text;
+    };
+    return [part("hook", "hook"), part("server", "MCP server"), part("mode", "mode")].filter((p) => p).join(" · ");
+}
+
+// How many of total, before a word: "" when total is 1, "all " when every one, else "2 ".
+function countWord(count, total) {
+    if (total === 1) return "";
+    return (count === total ? "all" : String(count)) + " ";
+}
+
+// True if another file turns this server off: for agent, or for any agent when agent is null.
+function isTurnedOff(record, agent) {
+    if (!Array.isArray(record.disabled_for) || record.disabled_for.length === 0) return false;
+    return agent ? record.disabled_for.includes(agent) : true;
+}
+
+// One block per file, those with settings for the whole agent first.
+function permissionFileList(records, agent, byPath) {
+    const sources = [...new Set(records.map((r) => r.source))];
+    const forWholeAgent = new Set(records.filter((r) => r.scope === "agent").map((r) => r.source));
+    sources.sort((a, b) => Number(forWholeAgent.has(b)) - Number(forWholeAgent.has(a)) || a.localeCompare(b));
+    return [element("h4", "By file (" + sources.length + ")", "permission-heading"),
+            limitedList(sources, (source) => fileBlock(source, records.filter((r) => r.source === source), agent, byPath))];
+}
+
+// Up to PERMISSION_ROWS rows, then a "Show all" button that adds the others.
+function limitedList(items, buildRow) {
+    const list = document.createElement("ul");
+    list.className = "reference-list";
+    for (const item of items.slice(0, PERMISSION_ROWS)) list.appendChild(buildRow(item));
+    if (items.length <= PERMISSION_ROWS) return list;
+
+    const more = element("button", "Show all " + items.length, "text-button permission-more");
+    more.type = "button";
+    more.addEventListener("click", () => {
+        for (const item of items.slice(PERMISSION_ROWS)) list.appendChild(buildRow(item));
+        more.remove();
+    });
+    const wrap = document.createElement("div");
+    wrap.append(list, more);
+    return wrap;
+}
+
+// A file: its path, type and agents, then its lines: one per record for the whole agent,
+// one per kind of rule for a subagent, skill or command.
+function fileBlock(source, records, agent, byPath) {
+    const file = byPath.get(source) || { path: source };
+    const fileAgents = agentsOf(records);
+    const item = document.createElement("li");
+    item.className = "mirror-group";
+    const head = document.createElement("div");
+    head.className = "permission-line reference-head";
+    head.appendChild(pathLink(file));
+    if (typeof file.type === "string") {
+        const type = element("span", "", "mirror-detail");
+        type.append(typeSwatch(file.type), file.type);
+        head.appendChild(type);
+    }
+    if (!agent) head.appendChild(agentList(fileAgents));
+    item.appendChild(head);
+
+    const lineKind = (r) => (r.kind === "rule" ? r.decision : r.kind);
+    const whole = records.filter((r) => r.scope === "agent")
+        .sort((a, b) => LINE_ORDER.indexOf(lineKind(a)) - LINE_ORDER.indexOf(lineKind(b)));
+    const scoped = records.filter((r) => r.scope !== "agent");
+    const lines = [...whole.map((r) => () => recordLine(r, agent, fileAgents, null)),
+                   ...scopedGroups(scoped).map((g) => () => groupLine(g, agent, fileAgents))];
+    item.appendChild(limitedList(lines, (build) => build()));
+
+    const notes = [...new Set(scoped.map(shownNote).filter((n) => n))];
+    if (notes.length > 0) item.appendChild(element("p", notes.join(". "), "permission-note"));
+    return item;
+}
+
+// "Claude · Copilot", muted.
+function agentList(agents) {
+    return element("span", agents.join(" · "), "permission-agents");
+}
+
+// What a rule does: "allowed", "asks first", "refused", or for a list of tools, "available"
+// and "not available".
+function ruleMeaning(rule) {
+    if (rule.effect === "availability") return rule.decision === "deny" ? "not available" : "available";
+    if (rule.decision === "ask") return "asks first";
+    return rule.decision === "deny" ? "refused" : "allowed";
+}
+
+// One record on a line: what it is, its content, then its file when it isn't in a file
+// block (byPath given), its agents when they differ from the file's, its badges, and
+// under it its note.
+function recordLine(record, agent, fileAgents, byPath) {
+    const parts = [];
+    let label;
+    if (record.kind === "rule") {
+        label = ruleMeaning(record);
+        parts.push(element("code", record.pattern, "permission-pattern"),
+                   element("span", typeof record.target === "string" ? record.target : "tool", "permission-target"));
+    } else if (record.kind === "mode") {
+        label = "mode";
+        parts.push(element("code", record.key + " = " + (typeof record.value === "string" ? record.value : ""),
+                           "permission-pattern"));
+    } else if (record.kind === "hook") {
+        label = "hook";
+        parts.push(element("span", record.event, "permission-name"),
+                   record.matcher ? element("code", record.matcher, "permission-pattern")
+                                  : element("span", "every tool", "mirror-detail"));
+        if (record.condition) parts.push(element("span", "if", "mirror-detail"),
+                                         element("code", record.condition, "permission-pattern"));
+        if (typeof record.run === "string") parts.push(element("code", record.run, "permission-pattern"));
+    } else {
+        label = "MCP server";
+        parts.push(element("span", record.name, "permission-name"),
+                   element("span", record.remote === true ? "remote" : "local", "permission-target"));
+        if (typeof record.run === "string" && record.run) parts.push(element("code", record.run, "permission-pattern"));
+    }
+    if (byPath) parts.push(pathLink(byPath.get(record.source) || { path: record.source }));
+
+    const item = document.createElement("li");
+    item.className = "permission-row" + (record.status === "no_effect" ? " no-effect" : "");
+    item.appendChild(permissionLine(label, "", parts, record, agent, fileAgents));
+    const shown = shownNote(record);
+    if (shown) item.appendChild(element("p", shown, "permission-note"));
+    return item;
+}
+
+// The records of a subagent, skill or command, gathered into lines: one per kind of rule,
+// agents and status ("tools  Read  Grep"), then its modes, hooks and MCP servers.
+function scopedGroups(records) {
+    const groups = new Map();
+    for (const record of records) {
+        let label = "";
+        let hint = "";
+        let part;
+        if (record.kind === "rule") {
+            const group = SCOPED_GROUPS.find((g) => g.effect === record.effect && g.decision === record.decision);
+            label = group ? group.label : ruleMeaning(record);
+            hint = group ? group.hint : "";
+            part = record.pattern === "*" ? element("span", "every tool", "permission-every")
+                                          : element("code", record.pattern, "permission-pattern");
+        } else if (record.kind === "mode") {
+            label = "mode";
+            part = element("code", record.key + " = " + record.value, "permission-pattern");
+        } else if (record.kind === "hook") {
+            label = "hooks";
+            part = element("code", record.matcher ? record.event + " (" + record.matcher + ")" : record.event,
+                           "permission-pattern");
+        } else {
+            label = "MCP servers";
+            part = element("code", record.name, "permission-pattern");
+        }
+        const key = [label, agentsOf([record]).join(), record.status, record.implicit === true].join("|");
+        if (!groups.has(key)) groups.set(key, { label, hint, parts: [], first: record });
+        groups.get(key).parts.push(part);
+    }
+    return [...groups.values()];
+}
+
+function groupLine(group, agent, fileAgents) {
+    const item = document.createElement("li");
+    item.className = "permission-row" + (group.first.status === "no_effect" ? " no-effect" : "");
+    item.appendChild(permissionLine(group.label, group.hint, group.parts, group.first, agent, fileAgents));
+    return item;
+}
+
+// "label  parts  agents  badges": the agents only in the view of all agents, and only when
+// they aren't the file's.
+function permissionLine(label, hint, parts, record, agent, fileAgents) {
+    const line = document.createElement("div");
+    line.className = "permission-line reference-head";
+    const name = element("span", label, "permission-label");
+    if (hint) name.title = hint;
+    line.append(name, ...parts);
+    const agents = agentsOf([record]);
+    if (!agent && (!fileAgents || agents.join() !== fileAgents.join())) line.appendChild(agentList(agents));
+    line.append(...recordBadges(record, agent));
+    return line;
+}
+
+// What a record's note says beyond its badges: "rules are experimental". An unwritten
+// rule's note is in its "not written" badge.
+function shownNote(record) {
+    if (typeof record.note !== "string" || record.implicit === true) return "";
+    return record.note.split("; ").filter((part) => part && !STATUS_REASONS.includes(part)).join("; ");
+}
+
+function permissionBadge(label, className, hint) {
+    const badge = element("span", label, "permission-badge " + className);
+    if (hint) badge.title = hint;
+    return badge;
+}
+
+// A record's badges: its status, "not written", whose syntax it is in when the view is
+// one agent's and it isn't that agent's own, and "turned off" for a server another file
+// turns off.
+function recordBadges(record, agent) {
+    const badges = [];
+    const status = STATUS_BADGES[record.status];
+    if (status) {
+        const reasons = typeof record.note === "string"
+            ? record.note.split("; ").filter((part) => STATUS_REASONS.includes(part)) : [];
+        badges.push(permissionBadge(status.label, status.className,
+                                    reasons.length > 0 ? capitalize(reasons.join(". ")) + "." : status.hint));
+    }
+    if (record.implicit === true) {
+        const why = typeof record.note === "string" && record.note ? capitalize(record.note) + ". " : "";
+        badges.push(permissionBadge("not written", "implicit", why + "Not in the file: what a missing field means."));
+    }
+    if (agent && typeof record.dialect === "string" && record.dialect && record.dialect !== agent) {
+        badges.push(permissionBadge(record.dialect + " syntax", "dialect",
+                                    "Written in " + record.dialect + "'s format, which " + agent + " reads too."));
+    }
+    if (isTurnedOff(record, agent)) {
+        const by = Array.isArray(record.disabled_by) ? record.disabled_by.filter((b) => typeof b === "string") : [];
+        const label = agent ? "turned off" : "turned off for " + record.disabled_for.join(" · ");
+        badges.push(permissionBadge(label, "off", by.length > 0 ? "Turned off by " + by.join(", ") : ""));
+    }
+    return badges;
+}
+
+// Closed: every file read, those with a problem first (too large, not valid, statements
+// not read), each with its type.
+function permissionFiles(files) {
+    const unreadOf = (f) => (Array.isArray(f.unread) ? f.unread.filter((u) => typeof u === "string") : []);
+    const problem = (f) => f.too_large === true || f.read === false || f.ok === false || unreadOf(f).length > 0;
+    const sorted = [...files].sort((a, b) => Number(problem(b)) - Number(problem(a)) || a.path.localeCompare(b.path));
+    const withProblems = files.filter(problem).length;
+
+    const list = document.createElement("ul");
+    list.className = "reference-list";
+    for (const file of sorted) {
+        const item = document.createElement("li");
+        const head = document.createElement("div");
+        head.className = "reference-row reference-head";
+        head.appendChild(pathLink(file));
+        if (typeof file.type === "string") {
+            const type = element("span", "", "mirror-detail");
+            type.append(typeSwatch(file.type), file.type);
+            head.appendChild(type);
+        }
+        if (file.too_large === true) head.appendChild(permissionBadge("too large", "off", "Larger than 256 KiB: not read."));
+        else if (file.read === false) head.appendChild(permissionBadge("couldn't be read", "off", "GitHub didn't send it."));
+        else if (file.ok === false) head.appendChild(permissionBadge("not valid", "off", "Not valid in its format."));
+        item.appendChild(head);
+
+        const unread = unreadOf(file);
+        if (unread.length > 0) {
+            const details = document.createElement("details");
+            details.className = "chart-data reference-all";
+            details.appendChild(element("summary", plural(unread.length, "statement") + " not read"));
+            const lines = document.createElement("ul");
+            lines.className = "reference-list";
+            for (const entry of unread) lines.appendChild(element("li", entry, "permission-note"));
+            details.appendChild(lines);
+            item.appendChild(details);
+        }
+        list.appendChild(item);
+    }
+
+    const group = document.createElement("details");
+    group.className = "chart-data";
+    group.append(element("summary", plural(files.length, "file") + " read" +
+                                    (withProblems > 0 ? " · " + withProblems + " with a problem" : "")), list);
     return group;
 }
 

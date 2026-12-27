@@ -201,14 +201,13 @@ static FilePermissions readSkillOrCommand(const std::string& source, Scope scope
     PermissionRule allowed = base;
     allowed.appliesTo = Agent::Claude | Agent::Copilot;
     allowed.key = "allowed-tools";
-    allowed.note = "pre-approved while it runs; other tools stay available";
+    allowed.note = "other tools stay available";
     addRules(result, allowed, toolList(valueAt(fields, "allowed-tools")), true);
 
     PermissionRule denied = base;
     denied.appliesTo = Agent::Claude;
     denied.key = "disallowed-tools";
     denied.decision = Decision::Deny;
-    denied.note = "refused while it runs";
     addRules(result, denied, toolList(valueAt(fields, "disallowed-tools")), true);
     return result;
 }

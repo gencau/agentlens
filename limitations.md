@@ -93,7 +93,7 @@ Not shown on the page yet: the frontmatter and JSON, TOML and YAML content of co
 
 ## Permissions
 
-Not shown on the page yet: what configuration files allow, ask about or deny (`/api/permissions`).
+What configuration files allow, ask about or deny, for the whole repository or one agent at a time (Analytics, Permissions tab).
 
 - **Read**: the settings, rules, policy, ignore, hook and MCP files of Claude Code, Codex, Gemini CLI, Cursor and Copilot, and the frontmatter of their subagents, skills and commands.
 - **Codex `.rules` files are not run**: only top-level calls with literal arguments are read. Variables, loops, functions and `load` are listed as unread, with their line.
