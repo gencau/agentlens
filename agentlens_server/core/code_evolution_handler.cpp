@@ -25,12 +25,16 @@ namespace
     // fetched instead (see handleCodeEvolution).
     constexpr size_t MAX_NON_SOURCE_PATHS = 300;
 
+    // A rule whose globs match more source files than this has its folder's commits' files
+    // fetched instead of asking GitHub which commits touched those files.
+    constexpr size_t MAX_GLOB_PATHS = 300;
+
     // How many commits' files one code evolution request may fetch from GitHub. Each is one
     // request; commits seen before come from the cache.
     constexpr int MAX_COMMIT_DETAILS = 200;
     const std::filesystem::path CODE_EVOLUTION_FILENAME = "code.json";
     // Version of code.json; raise it when the results change.
-    constexpr int CODE_EVOLUTION_VERSION = 3;
+    constexpr int CODE_EVOLUTION_VERSION = 5;
 
     // Multi-threaded fetch settings
     constexpr int GITHUB_WORKERS = 3;
@@ -44,6 +48,8 @@ namespace
         std::string since;                                   // the answers are for commits after this date
         std::optional<FileCommits> commits;                  // the folder's commits, complete or truncated
         std::optional<std::set<std::string>> touchedOthers;  // the commits that changed its non-source files
+        // A rule's globs (see globKey) -> the commits that changed a source file they match.
+        std::map<std::string, std::set<std::string>> touchedMatching;
     };
 
     // Intermediate info gathered about a folder's history.
@@ -56,6 +62,8 @@ namespace
         FileCommits commits;
         std::set<std::string> touchedOthers;
         bool othersKnown = false;
+        bool hasFolderScope = false;            // one of its scopes has no globs
+        std::map<std::string, std::set<std::string>> touchedMatching;   // the known ones, by globKey
         std::vector<GitHubCommit> undecided;
         std::set<std::string> codeWithoutFiles;
         int skippedAtLimit = 0;
@@ -66,6 +74,8 @@ namespace
         int fromCache = 0;
         int othersCount = 0;
         int notFullyAnsweredCount = 0;
+        std::string globsTime = "not needed";
+        int globQueries = 0;
     };
 
     struct CommitFilesWork
@@ -95,6 +105,38 @@ namespace
         return paths;
     }
 
+    // One key for a rule's globs: {"src/**/*.ts", "test/**"} -> "src/**/*.ts\ntest/**".
+    std::string globKey(const std::vector<std::string>& globs)
+    {
+        std::string key;
+        for (const std::string& glob : globs)
+            key += (key.empty() ? "" : "\n") + glob;
+        return key;
+    }
+
+    // The commits after since that changed any of paths, added to touched. False if GitHub
+    // didn't answer, or its answer may miss some. notFullyAnswered counts the paths changed
+    // more often than one GraphQL answer holds: their commits are listed page by page instead.
+    bool findCommitsTouching(const std::string& repoName, const std::string& sha,
+                             const std::vector<std::string>& paths, const std::string& since,
+                             std::set<std::string>& touched, size_t& notFullyAnsweredCount)
+    {
+        auto [response, shas, notFullyAnswered] = getCommitsTouching(repoName, sha, paths, since);
+        if (!response.ok())
+            return false;
+        touched.insert(shas.begin(), shas.end());
+        notFullyAnsweredCount += notFullyAnswered.size();
+        for (const std::string& path : notFullyAnswered)
+        {
+            auto [pathResponse, pathCommits] = getFolderCommitsSince(repoName, sha, path, since);
+            if (!pathResponse.ok() || !pathCommits.isComplete())
+                return false;
+            for (const GitHubCommit& commit : pathCommits.commits)
+                touched.insert(commit.sha);
+        }
+        return true;
+    }
+
     // The time since start, e.g. "1234 ms".
     std::string elapsed(std::chrono::steady_clock::time_point start)
     {
@@ -105,7 +147,8 @@ namespace
 
     // The folder answers saved for this commit, by folder: empty if none were saved or they
     // were saved with another CODE_EVOLUTION_VERSION.
-    // {"version": 3, "folders": {"<folder>": {"since", "commits", "touched_others": [sha, ...]}}}
+    // {"version": 5, "folders": {"<folder>": {"since", "commits", "touched_others": [sha, ...],
+    //                                         "touched_matching": {"<globKey>": [sha, ...]}}}}
     std::map<std::string, FolderAnswers> loadFolderAnswers(JsonSnapshotStore& store, const std::string& repoName,
                                                            const std::string& sha)
     {
@@ -136,6 +179,21 @@ namespace
                 }
                 folderAnswers.touchedOthers = shas;
             }
+            if (entry.contains("touched_matching") && entry.at("touched_matching").is_object())
+            {
+                const json& matching = entry.at("touched_matching");
+                for (auto glob = matching.begin(); glob != matching.end(); ++glob)
+                {
+                    if (!glob.value().is_array())
+                        continue;
+                    std::set<std::string>& shas = folderAnswers.touchedMatching[glob.key()];
+                    for (const json& touched : glob.value())
+                    {
+                        if (touched.is_string())
+                            shas.insert(touched.get<std::string>());
+                    }
+                }
+            }
             answers[it.key()] = folderAnswers;
         }
         return answers;
@@ -153,6 +211,8 @@ namespace
                 entry["commits"] = *folderAnswers.commits;
             if (folderAnswers.touchedOthers)
                 entry["touched_others"] = *folderAnswers.touchedOthers;
+            if (!folderAnswers.touchedMatching.empty())
+                entry["touched_matching"] = folderAnswers.touchedMatching;
             folders[folder] = entry;
         }
         const json toSave = {{"version", CODE_EVOLUTION_VERSION}, {"folders", folders}};
@@ -196,6 +256,67 @@ namespace
         for (std::thread& thread: threads)
             thread.join();
     }
+
+    // Sets the globs of the rules' scopes, from their frontmatter. False if a rule's text
+    // couldn't be read: that rule keeps its whole folder and is marked incomplete.
+    bool readRuleGlobs(std::vector<CodeScope>& scopes, const ConfigFileCollection& configs,
+                       const std::map<std::string, std::string>& blobShas,
+                       const std::string& repoName, JsonSnapshotStore& store)
+    {
+        std::map<std::string, size_t> scopeIndex;   // config path -> its index in scopes
+        for (size_t i = 0; i < scopes.size(); ++i)
+            scopeIndex[scopes[i].config.string()] = i;
+
+        bool allRead = true;
+        bool failed = false;   // GitHub stopped answering: later texts aren't asked for
+        for (const ConfigFile& config : configs.getConfigs())
+        {
+            const std::string path = config.getPath().string();
+            auto found = scopeIndex.find(path);
+            if (config.getType() != ConfigType::Rule || found == scopeIndex.end())
+                continue;
+
+            // Snapshots saved before blob shas were kept get theirs from the tree.
+            std::string blobSha = config.getBlobSha();
+            auto inTree = blobShas.find(path);
+            if (blobSha.empty() && inTree != blobShas.end())
+                blobSha = inTree->second;
+
+            CodeScope& scope = scopes[found->second];
+            const std::optional<std::string> text = readConfigText(repoName, path, blobSha, store, failed);
+            if (text)
+                scope.globs = ruleGlobs(*text, config.getPath());
+            else
+            {
+                scope.complete = false;
+                allRead = false;
+            }
+        }
+        return allRead;
+    }
+
+    // True if one of the folder's scopes can't tell whether commit is a code change without
+    // its files. A file without globs can if the commit changed only source files in the
+    // folder (codeForFolder); a rule with globs if GitHub said which commits touched the
+    // files they match.
+    bool needsFiles(const GitHubCommit& commit, const FolderWork& folder, const std::vector<CodeScope>& scopes,
+                    bool codeForFolder)
+    {
+        for (size_t i : folder.indices)
+        {
+            const CodeScope& scope = scopes[i];
+            if (commit.date <= scope.lastConfigChange)
+                continue;   // not after this file's change: not counted for it
+            if (scope.globs.empty())
+            {
+                if (!codeForFolder)
+                    return true;
+            }
+            else if (folder.touchedMatching.count(globKey(scope.globs)) == 0)
+                return true;
+        }
+        return false;
+    }
 } // namespace
 
 ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& sha)
@@ -224,34 +345,64 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
     logLine("code evolution of " + repoName + ": config file histories in " + elapsed(stepStart));
     stepStart = std::chrono::steady_clock::now();
 
-    // Leave out the files applying to a folder with no sources. This needs
-    // the whole tree: if it can't be fetched, or was cut off, keep everything instead.
-    std::vector<CodeScope> scopes;
-    json noSource = json::array();
+    bool failed = false;     // GitHub stopped answering: keep what we have, don't ask again
+    bool retryLater = false; // something was left for the next request (see the save below)
+
+    // The whole tree, to leave out the files applying to no source file and to know which
+    // files a rule's globs match. If it can't be fetched, or was cut off, keep everything instead.
     std::vector<std::string> repoFiles;
+    std::map<std::string, std::string> blobShas;   // path -> blob sha, for snapshots saved without them
     auto [treeResponse, treeComplete] = getRepoTree(repoName, metadata.commitSha, store);
     const bool haveTree = treeResponse.ok() && treeComplete;
-    if (haveTree)
+    if (treeResponse.ok())
     {
         for (const GitHubTreeFile& file : parseFilesFromJson(treeResponse.body))
-            repoFiles.push_back(file.path.string());
-        logLine("code evolution of " + repoName + ": tree of " + std::to_string(repoFiles.size()) +
+        {
+            blobShas[file.path.string()] = file.blobSha;
+            if (haveTree)
+                repoFiles.push_back(file.path.string());
+        }
+        logLine("code evolution of " + repoName + ": tree of " + std::to_string(blobShas.size()) +
                 " files in " + elapsed(stepStart));
         stepStart = std::chrono::steady_clock::now();
+    }
 
+    // A rule's globs narrow its scope to the files they match.
+    if (!readRuleGlobs(found, repoSnap->getConfigFiles(), blobShas, repoName, store))
+        retryLater = true;   // a rule couldn't be read: the next request tries again
+
+    // Leave out the files applying to no source file: a folder with none, or a rule whose
+    // globs match none.
+    std::vector<CodeScope> scopes;
+    json noSource = json::array();
+    std::map<std::string, std::vector<std::string>> matchingFiles;   // globKey -> the source files matched
+    if (haveTree)
+    {
         std::map<std::filesystem::path, bool> folderHasSource;   // checked once per folder
         for (const CodeScope& scope : found)
         {
-            if (folderHasSource.count(scope.folder) == 0)
-                folderHasSource[scope.folder] = hasSourceFiles(scope.folder, repoFiles);
+            bool hasSource = false;
+            if (scope.globs.empty())
+            {
+                if (folderHasSource.count(scope.folder) == 0)
+                    folderHasSource[scope.folder] = hasSourceFiles(scope.folder, repoFiles);
+                hasSource = folderHasSource[scope.folder];
+            }
+            else
+            {
+                const std::string key = globKey(scope.globs);
+                if (matchingFiles.count(key) == 0)
+                    matchingFiles[key] = sourceFilesOf(scope, repoFiles);
+                hasSource = !matchingFiles[key].empty();
+            }
 
-            if (folderHasSource[scope.folder])
+            if (hasSource)
                 scopes.push_back(scope);
             else
                 noSource.push_back(scope.config.string());
         }
         logLine("code evolution of " + repoName + ": source check of " + std::to_string(folderHasSource.size()) +
-                " folders in " + elapsed(stepStart));
+                " folders and " + std::to_string(matchingFiles.size()) + " globs in " + elapsed(stepStart));
     }
     else
     {
@@ -276,8 +427,6 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
     bool answersChanged = false;
     CommitFiles filesBySha;
     int detailRequests = 0;
-    bool failed = false;     // GitHub stopped answering: keep what we have, don't ask again
-    bool retryLater = false; // something was left for the next request (see the save below)
 
     // Go through the existing history and fetch what we have
     std::vector<FolderWork> folderSavedInfo;
@@ -286,6 +435,11 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
         FolderWork thisFolder;
         thisFolder.indices = indices;
         thisFolder.folder = folder;
+        for (size_t i : indices)
+        {
+            if (scopes[i].globs.empty())
+                thisFolder.hasFolderScope = true;
+        }
         if (failed)
         {
             for (size_t i : indices)
@@ -339,6 +493,7 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
             thisFolder.touchedOthers = *saved.touchedOthers;
             thisFolder.othersKnown = true;
         }
+        thisFolder.touchedMatching = saved.touchedMatching;
         thisFolder.folderCommitsTime = folderCommitsTime;
 
         folderSavedInfo.push_back(thisFolder);
@@ -367,14 +522,15 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
         const std::string cacheTime = elapsed(cacheStart);
 
         // The commits that changed something other than source files here. Only needed if
-        // some commit is undecided. Unknown without the whole tree, for a folder with too
-        // many such files, or if GitHub's answer may miss some commits.
+        // some commit is undecided and a file applies to the whole folder. Unknown without the
+        // whole tree, for a folder with too many such files, or if GitHub's answer may miss
+        // some commits.
         std::set<std::string> touchedOthers;
         bool othersKnown = false;
         size_t othersCount = 0;            // for the log
         size_t notFullyAnsweredCount = 0;
         std::string touchingTime = "-";
-        if (folder.undecided.empty())
+        if (folder.undecided.empty() || !folder.hasFolderScope)
             touchingTime = "not needed";
         else if (folder.othersKnown)
         {
@@ -391,22 +547,8 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
                 othersKnown = true;
             else if (others.size() <= MAX_NON_SOURCE_PATHS)
             {
-                auto [othersResponse, shas, notFullyAnswered] = getCommitsTouching(repoName, metadata.commitSha,
-                                                                                   others, folder.since);
-                othersKnown = othersResponse.ok();
-                touchedOthers = shas;
-                notFullyAnsweredCount = notFullyAnswered.size();
-                // A file changed more often than one GraphQL answer holds: its commits are
-                // listed page by page instead.
-                for (const std::string& path : notFullyAnswered)
-                {
-                    if (!othersKnown)
-                        break;
-                    auto [pathResponse, pathCommits] = getFolderCommitsSince(repoName, metadata.commitSha, path, folder.since);
-                    othersKnown = pathResponse.ok() && pathCommits.isComplete();
-                    for (const GitHubCommit& commit : pathCommits.commits)
-                        touchedOthers.insert(commit.sha);
-                }
+                othersKnown = findCommitsTouching(repoName, metadata.commitSha, others, folder.since,
+                                                  touchedOthers, notFullyAnsweredCount);
                 if (!othersKnown)
                     logLine("fetching every commit's files for '" + folder.folder.string() + "' of " + repoName +
                             ": could not tell which commits changed its docs");
@@ -421,6 +563,40 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
             }
         }
         folder.othersKnown = othersKnown;
+
+        // For each rule's globs: the commits that changed a source file they match. Only
+        // needed if some commit is undecided. Unknown without the whole tree, for globs
+        // matching too many files, or if GitHub's answer may miss some commits.
+        if (!folder.undecided.empty() && haveTree)
+        {
+            const std::chrono::steady_clock::time_point globsStart = std::chrono::steady_clock::now();
+            for (size_t i : folder.indices)
+            {
+                if (scopes[i].globs.empty())
+                    continue;
+                const std::string key = globKey(scopes[i].globs);
+                if (folder.touchedMatching.count(key) > 0)
+                    continue;   // saved, or asked for another rule with the same globs
+                const std::vector<std::string>& paths = matchingFiles[key];
+                if (paths.size() > MAX_GLOB_PATHS)
+                    continue;
+
+                std::set<std::string> touched;
+                size_t notFullyAnswered = 0;
+                ++folder.globQueries;
+                if (!findCommitsTouching(repoName, metadata.commitSha, paths, folder.since, touched, notFullyAnswered))
+                {
+                    logLine("fetching every commit's files for " + scopes[i].config.string() + " of " + repoName +
+                            ": could not tell which commits changed the files its globs match");
+                    continue;
+                }
+                // A full answer is final for this commit.
+                folder.touchedMatching[key] = touched;
+                folderAnswers[folder.folder.string()].touchedMatching[key] = touched;
+                answersChanged = true;
+            }
+            folder.globsTime = elapsed(globsStart);
+        }
         folder.cacheTime = cacheTime;
         folder.fromCache = fromCache;
         folder.touchingTime = touchingTime;
@@ -428,9 +604,8 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
         folder.notFullyAnsweredCount = notFullyAnsweredCount;
     }
 
-    // Complete commit fetching
-    // The undecided commits: a code change if they didn't touch the non-source files,
-    // otherwise their files are fetched.
+    // The undecided commits: for the files without globs, a code change if they didn't touch
+    // the non-source files. Their files are fetched if a scope can't tell otherwise (see needsFiles).
     std::vector<std::string> toFetch;
     std::set<std::string> inToFetch; // same shas, to find dupes
 
@@ -440,12 +615,12 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
         {
             if (failed)
                 break;
-            // Changed only source files here: a code change, no need for its files.
-            if (folder.othersKnown && folder.touchedOthers.count(commit.sha) == 0)
-            {
+            // Changed only source files here: a code change for the files without globs.
+            const bool codeForFolder = folder.othersKnown && folder.touchedOthers.count(commit.sha) == 0;
+            if (codeForFolder)
                 folder.codeWithoutFiles.insert(commit.sha);
+            if (!needsFiles(commit, folder, scopes, codeForFolder))
                 continue;
-            }
             if (inToFetch.count(commit.sha) > 0)
                 continue;
 
@@ -491,7 +666,20 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
     for (FolderWork& folder : folderSavedInfo)
     {
         for (size_t i : folder.indices)
-            countCodeChanges(scopes[i], folder.commits, filesBySha, folder.codeWithoutFiles);
+        {
+            CodeScope& scope = scopes[i];
+            if (scope.globs.empty())
+            {
+                countCodeChanges(scope, folder.commits, filesBySha, folder.codeWithoutFiles);
+                continue;
+            }
+            // A rule with globs: the commits GitHub said touched the files they match, if it did.
+            auto touched = folder.touchedMatching.find(globKey(scope.globs));
+            if (touched != folder.touchedMatching.end())
+                countCodeChanges(scope, folder.commits, filesBySha, touched->second, true);
+            else
+                countCodeChanges(scope, folder.commits, filesBySha);
+        }
         logLine("code evolution of '" + folder.folder.string() + "' in " + repoName + ": " +
                 std::to_string(folder.indices.size()) + " config files, " + std::to_string(folder.codeWithoutFiles.size()) +
                 " commits counted without their files");
@@ -501,6 +689,7 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
                 "cache " + folder.cacheTime + " (" + std::to_string(folder.fromCache) + " commits); " +
                 "touching query " + folder.touchingTime + " (" + std::to_string(folder.othersCount) + " paths, " +
                 std::to_string(folder.notFullyAnsweredCount) + " not fully answered); " +
+                "globs " + folder.globsTime + " (" + std::to_string(folder.globQueries) + " queries); " +
                 std::to_string(folder.skippedAtLimit) + " left for later");
     }
 
@@ -515,6 +704,18 @@ ApiResponse handleCodeEvolution(const std::string& repoName, const std::string& 
     }
     reply["files"] = files;
     reply["no_source"] = noSource;   // the config files left out
+
+    // The config files of types not compared with the code (commands, skills, settings...).
+    json notCompared = json::array();
+    for (const ConfigFile& config : repoSnap->getConfigFiles().getConfigs())
+    {
+        if (config.isSymlink() || isComparedWithCode(config.getType()))
+            continue;
+        notCompared.push_back({{"path", config.getPath().string()},
+                               {"type", std::string(toString(config.getType()))},
+                               {"link", fileLink(repoName, metadata.commitSha, config.getPath())}});
+    }
+    reply["not_compared"] = notCompared;
     bool complete = true;
     for (const CodeScope& scope : scopes)
         complete = complete && scope.complete;

@@ -12,7 +12,8 @@
 #include <nlohmann/json.hpp>
 
 // Do configuration files change along with the code they describe? For each config file,
-// counts the code changes made in its scope (the folder it applies to) after it last changed.
+// counts the code changes made in its scope (the folder it applies to, narrowed by a rule's
+// globs) after it last changed.
 
 // What a changed file is. Only Source counts as a code change.
 enum class ChangeKind { Config, Doc, Lockfile, Source };
@@ -28,6 +29,8 @@ struct CodeScope
 {
     std::filesystem::path config;                // the config file
     std::filesystem::path folder;                // the folder it applies to, "" for the whole repository
+    std::vector<std::string> globs;              // a rule's globs, from the repository root
+                                                 // ("packages/web/src/**/*.ts"); empty: the whole folder
     std::string lastConfigChange;                // ISO 8601: the file's newest commit
     int codeCommits = 0;                         // commits after it that changed source files here
     std::optional<int> sourceFiles = 0;          // how many different source files they changed;
@@ -41,10 +44,30 @@ struct CodeScope
                                                  // change than are fetched: only the newest were counted
 };
 
-// One scope per config file with commits (symlinks left out), sorted by folder (the root,
-// "", first), then path. Only lastConfigChange is set; countCodeChanges fills in the rest.
+// True for the config types compared with the code: the ones agents load on their own while
+// working on it (Context and Rule). Commands, subagents, skills, hooks, settings, MCP and
+// plugin files are used on demand or configure the agent itself.
+bool isComparedWithCode(ConfigType type);
+
+// One scope per context file or rule with commits (symlinks left out), sorted by folder (the
+// root, "", first), then path. Only lastConfigChange is set; countCodeChanges fills in the rest.
 std::vector<CodeScope> findCodeScopes(const ConfigFileCollection& configs,
                                       const CommitCollection& commits);
+
+// A rule's frontmatter globs (Cursor "globs", Claude "paths", Copilot "applyTo"), written
+// from the folder it applies to and returned from the repository root. A pattern without "/"
+// matches names at any depth. Empty if there are none, or if a Cursor rule has
+// "alwaysApply: true".
+// ("packages/web/.cursor/rules/ui.mdc", "globs: src/**/*.tsx, *.css")
+//     -> {"packages/web/src/**/*.tsx", "packages/web/**/*.css"}
+std::vector<std::string> ruleGlobs(const std::string& text, const std::filesystem::path& configPath);
+
+// True if path is a source file the scope applies to: in its folder and, if it has globs,
+// matching one of them.
+bool appliesTo(const CodeScope& scope, const std::string& path);
+
+// The repository's source files the scope applies to (see appliesTo).
+std::vector<std::string> sourceFilesOf(const CodeScope& scope, const std::vector<std::string>& repoFiles);
 
 // True if at least one of the repository's files is a source file in folder or below it
 // (see kindOfChange).
@@ -59,9 +82,11 @@ using CommitFiles = std::map<std::string, std::vector<std::string>>;
 
 // Counts the code changes in the scope from the commits that changed its folder (newest
 // first), skipping those up to lastConfigChange. A later commit counts if its files
-// (filesBySha) include a source file in the folder, or, when its files aren't known, if it
-// is in codeWithoutFiles (then sourceFiles is nullopt). Any other commit makes the scope incomplete.
+// (filesBySha) include a source file the scope applies to, or, when its files aren't known,
+// if it is in codeWithoutFiles (then sourceFiles is nullopt). Any other commit whose files
+// aren't known makes the scope incomplete, unless allCodeListed says codeWithoutFiles holds
+// every code change among them: then it doesn't count.
 void countCodeChanges(CodeScope& scope, const FileCommits& folderCommits, const CommitFiles& filesBySha,
-                      const std::set<std::string>& codeWithoutFiles = {});
+                      const std::set<std::string>& codeWithoutFiles = {}, bool allCodeListed = false);
 
 void to_json(nlohmann::json& j, const CodeScope& scope);

@@ -31,7 +31,9 @@ The values in the last section are the current constants in the code. Change the
 
 How much code changed in the folder a configuration file applies to, after that file last changed.
 
+- **Only context files and rules.** Commands, subagents, skills, hooks, settings, MCP and plugin files are not compared, because they are used on demand or configure the agent; they are listed as not compared.
 - **Scope is a folder.** A file applies to its folder and everything below it, cut at the first hidden folder: `packages/web/.claude/rules/x.md` applies to `packages/web`. Instructions that talk about other parts of the repository are not matched to those parts.
+- **Rules with globs** (`globs`, `paths`, `applyTo` in the frontmatter) count only the source files their globs match, read from the folder the rule applies to. A rule without globs, or a Cursor rule with `alwaysApply: true`, counts its whole folder, including Copilot instructions without `applyTo`, which Copilot only uses when attached by hand. Globs matching more than 300 source files have every commit's files fetched instead of one query, so a reload may be needed. Without the full tree, every commit's files are fetched too. When GitHub's query is used, files deleted since aren't seen.
 - **What counts as code** is decided from the path: everything that is not a configuration file, a doc (by extension, name or a `docs/` folder) or a lockfile. Generated files, test fixtures, images and data files therefore count as code.
 - **Folders with only docs and configuration** are left out. Deciding this needs the full file tree; if it was cut, every file is kept.
 - **Counts are commits, not size.** A one-line fix and a rewrite each count as one commit.
@@ -96,6 +98,7 @@ Context files in one folder that give different agents the same instructions, an
 | Paths per GraphQL history query | 15 | `PATHS_PER_QUERY`, `github/request.cpp` |
 | Commit file lists per code evolution request | 200 | `MAX_COMMIT_DETAILS`, `core/code_evolution_handler.cpp` |
 | Non-source files per folder for the GraphQL shortcut | 300 | `MAX_NON_SOURCE_PATHS`, `core/code_evolution_handler.cpp` |
+| Source files a rule's globs match for the GraphQL query | 300 | `MAX_GLOB_PATHS`, `core/code_evolution_handler.cpp` |
 | Commit file lists fetched at once | 3 | `GITHUB_WORKERS`, `core/code_evolution_handler.cpp` |
 | History paths per references request | 400 | `MAX_HISTORY_PATHS`, `core/references_handler.cpp` |
 | Rename checks per references request | 100 | `MAX_RENAME_REQUESTS`, `core/references_handler.cpp` |

@@ -681,14 +681,18 @@ function loadTab(i) {
 // ---- Code co-evolution ------------------------------------------------------------
 // GET /api/codeevolution?repo=owner/repo&sha=<commit> (handleCodeEvolution in agentlens_server/core/code_evolution_handler.cpp):
 //   { "complete": bool,
-//     "files": [{ path, link, folder, last_config_change, code_commits,
+//     "files": [{ path, link, folder, globs, last_config_change, code_commits,
 //                 source_files (null if unknown), first_code_change, last_code_change, complete,
 //                 cut_off (more commits than are fetched: only the newest were counted) }],
-//     "no_source": [path, ...] }
-// One entry per config file, shown grouped by folder. folder is the folder it applies to,
-// subfolders included ("" is the whole repository). code_commits counts the commits after the file last changed that
+//     "no_source": [path, ...],
+//     "not_compared": [{ path, type, link }] }
+// One entry per config file, shown grouped by folder and globs. folder is the folder it applies to,
+// subfolders included ("" is the whole repository). globs: a rule's frontmatter globs, from the
+// repository root, which narrow it to the files they match ([] for the whole folder). code_commits counts the commits after the file last changed that
 // changed source files there: docs, lockfiles, config files and bot commits don't count.
-// no_source: config files whose folder has no source file under it, left out.
+// no_source: config files applying to no source file (a folder with none, or globs matching none), left out.
+// not_compared: config files of the types not compared with the code (only context files and
+// rules are), shown in a list that opens.
 // Fetched the first time the tab shows, each time the card opens (the server caches it).
 
 const codeEvolution = { box: null, repo: "", loaded: false, request: 0 };
@@ -712,7 +716,8 @@ async function loadCodeEvolution() {
     try {
         const data = await getJson("/api/codeevolution?" + repoQuery(repo));
         content = codeEvolutionContent(Array.isArray(data.files) ? data.files : [],
-                                       Array.isArray(data.no_source) ? data.no_source : []);
+                                       Array.isArray(data.no_source) ? data.no_source : [],
+                                       Array.isArray(data.not_compared) ? data.not_compared : []);
     } catch (err) {
         codeEvolution.loaded = false;   // try again next time the tab shows
         content = [element("p", err.message, "analytics-note error")];
@@ -720,46 +725,77 @@ async function loadCodeEvolution() {
     if (request === codeEvolution.request) box.replaceChildren(...content);
 }
 
-// An explanation, then one block per folder that config files apply to: the folders whose
-// code moved most since their files were last edited come first, the ones with no code
-// change since in a list that opens.
-function codeEvolutionContent(files, noSource) {
+// An explanation, then one block per scope that config files apply to (a folder, or a rule's
+// globs): the scopes whose code moved most since their files were last edited come first,
+// the ones with no code change since in a list that opens. The files of other types close the list.
+function codeEvolutionContent(files, noSource, notCompared) {
     const known = files.filter((f) => isObject(f) && typeof f.path === "string" && typeof f.folder === "string" &&
                                       isCount(f.code_commits));
     const leftOut = noSource.filter((path) => typeof path === "string");
+    const otherTypes = notCompared.filter((f) => isObject(f) && typeof f.path === "string" && typeof f.type === "string");
+    const scope = scopeNote(["Context", "Rule"],
+        "Agents load these at session start. Commands, subagents, skills, hooks and settings " +
+        "do not have a clear scope, so they are left out of this analysis.");
     if (known.length === 0) {
-        return [note(leftOut.length > 0
-            ? "No configuration file applies to a folder with source files, so there is no code to compare with."
-            : "No configuration file has commits to compare with.")];
+        const content = [scope, note(leftOut.length > 0
+            ? "No context file or rule applies to source files, so there is no code to compare with."
+            : "No context file or rule has commits to compare with.")];
+        if (otherTypes.length > 0) content.push(notComparedList(otherTypes));
+        return content;
     }
 
-    // folder -> its files, each folder summed up by its most recently edited file.
-    const byFolder = new Map();
+    // scope (folder and globs) -> its files, each scope summed up by its most recently edited file.
+    const byScope = new Map();
     for (const file of known) {
-        if (!byFolder.has(file.folder)) byFolder.set(file.folder, []);
-        byFolder.get(file.folder).push(file);
+        const globs = Array.isArray(file.globs) ? file.globs.filter((g) => typeof g === "string") : [];
+        const key = file.folder + "\n" + globs.join("\n");
+        if (!byScope.has(key)) byScope.set(key, { folder: file.folder, globs, files: [] });
+        byScope.get(key).files.push(file);
     }
-    const groups = [...byFolder].map(([folder, list]) => ({ folder, files: list, newest: newestEdit(list) }));
-    groups.sort((a, b) => b.newest.code_commits - a.newest.code_commits || a.folder.localeCompare(b.folder));
+    const groups = [...byScope.values()].map((g) => ({ ...g, newest: newestEdit(g.files) }));
+    groups.sort((a, b) => b.newest.code_commits - a.newest.code_commits || a.folder.localeCompare(b.folder) ||
+                          a.globs.length - b.globs.length || a.globs.join().localeCompare(b.globs.join()));
 
     // No code change since the last edit (and every commit checked): nothing to look at, so
     // in a list that opens. Incomplete ones stay in view: they may have changes not counted yet.
     const moved = groups.filter((g) => g.newest.code_commits > 0 || g.newest.complete === false);
     const still = groups.filter((g) => !moved.includes(g));
 
-    const content = [note("Code changes made in each folder after its configuration files were last edited. " +
+    const content = [scope,
+                     note("Code changes made in each folder after its configuration files were last edited. " +
+                          "A rule with globs only counts the files they match. " +
                           "Only source files count, bot commits are left out.")];
     if (moved.length === 0) content.push(note("No source file changed since the configuration files were last edited."));
     for (const group of moved) content.push(codeFolderBlock(group));
     if (still.length > 0) {
         const closed = document.createElement("details");
         closed.className = "chart-data";
-        closed.appendChild(element("summary", plural(still.length, moved.length > 0 ? "other folder" : "folder") +
+        closed.appendChild(element("summary", plural(still.length, moved.length > 0 ? "other scope" : "scope") +
                                               " with no code change since the last edit"));
         for (const group of still) closed.appendChild(codeFolderBlock(group));
         content.push(closed);
     }
+    if (otherTypes.length > 0) content.push(notComparedList(otherTypes));
     return content;
+}
+
+// A closed list of the configuration files not compared with the code, one line each:
+// the path, then its type ("Skill") after the type's color dot.
+function notComparedList(files) {
+    const list = document.createElement("ul");
+    list.className = "reference-list";
+    for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+        const item = document.createElement("li");
+        item.className = "reference-row reference-head";
+        const type = element("span", "", "mirror-detail");
+        type.append(typeSwatch(file.type), file.type);
+        item.append(pathLink(file), type);
+        list.appendChild(item);
+    }
+    const group = document.createElement("details");
+    group.className = "chart-data";
+    group.append(element("summary", plural(files.length, "other configuration file") + " not compared"), list);
+    return group;
 }
 
 // The file edited last: the folder's configuration as it stands.
@@ -775,7 +811,7 @@ function codeCount(file) {
 }
 
 function codeFolderBlock(group) {
-    const { folder, files, newest } = group;
+    const { folder, globs, files, newest } = group;
     // Same frame as the mirrored files' blocks.
     const block = document.createElement("div");
     block.className = "mirror-group";
@@ -784,12 +820,23 @@ function codeFolderBlock(group) {
     head.className = "mirror-head";
     const title = document.createElement("span");
     title.className = "code-scope";
-    title.append("Files that apply to ", folder ? element("span", folder + "/", "mirror-folder") : "the whole repository");
+    // "Files that apply to packages/web/", "to the whole repository", or to a rule's globs:
+    // "Files that apply to src/api/**, test/api/**".
+    title.append("Files that apply to ");
+    if (globs.length > 0) {
+        globs.forEach((glob, i) => {
+            if (i > 0) title.append(", ");
+            title.append(element("code", glob, "mirror-folder"));
+        });
+    } else {
+        title.append(folder ? element("span", folder + "/", "mirror-folder") : "the whole repository");
+    }
     // A fact, not a verdict: no icon. The commit dates can't tell whether the files still
     // match the code.
     const badge = document.createElement("span");
     badge.className = "status-badge";
-    badge.title = "Commits that changed source files in " + (folder ? folder + "/" : "the repository") +
+    const where = globs.length > 0 ? "matching " + globs.join(", ") : "in " + (folder ? folder + "/" : "the repository");
+    badge.title = "Commits that changed source files " + where +
                   " after the most recent edit to one of these files.";
     badge.append(codeCount(newest) + " since the last edit");
     head.append(title, badge);
@@ -903,7 +950,9 @@ function referencesContent(data) {
     const files = Array.isArray(data.files) ? data.files.filter((f) => isObject(f) && typeof f.path === "string") : [];
     if (files.length === 0) return [note("No Markdown configuration file to read.")];
 
-    const content = [note("Paths, links, imports and globs written in the configuration files, checked against " +
+    const content = [scopeNote("Markdown files of every type",
+                               "Settings, hooks, MCP and other files not written in Markdown aren't read."),
+                     note("Paths, links, imports and globs written in the configuration files, checked against " +
                           "the repository's files. Code blocks and example paths are skipped.")];
     if (data.tree_complete === false) {
         content.push(note("GitHub cut the list of files short, so only the references that were found are sure."));
@@ -1120,6 +1169,7 @@ function mirrorSection(groups) {
     const section = document.createElement("section");
     section.className = "mirrors";
     section.setAttribute("aria-label", "Context file co-evolution");
+    section.appendChild(scopeNote(["Context"], "Each agent reads its own context file, so a folder may have several saying the same."));
     if (!Array.isArray(groups) || groups.length === 0) {
         section.appendChild(note("No folder has context files for more than one agent, so there is nothing to compare."));
         return section;
@@ -1983,9 +2033,9 @@ function topicsContent(data) {
     study.href = TOPICS_STUDY_URL;
     study.target = "_blank";
     study.rel = "noopener noreferrer";
-    intro.append(study,
-                 ". A heading matches a topic with a regular expression, so a section may cover more than its title says.");
-    const content = [intro];
+    intro.append(study, ". ");
+    intro.append("A heading matches a topic with a regular expression, so a section may cover more than its title says.");
+    const content = [scopeNote(["Context"], "The 16 categories come from a study of context files."), intro];
 
     const read = isCount(data.files_read) ? data.files_read : files.filter((f) => f.read).length;
     if (data.complete === false) content.push(note("Some files couldn't be read. Reload to try again."));
@@ -2382,6 +2432,27 @@ function countCell(count, total) {
 
 function note(text) {
     return element("p", text, "analytics-note");
+}
+
+// The files a tab looks at, shown the same way at the top of each tab that doesn't read
+// every configuration file: "Scope", what it reads, then why the others are left out.
+// types: type names ("Context", "Rule"), each shown after its color dot, or a description
+// when the scope isn't a set of types ("Markdown files of every type").
+function scopeNote(types, reason) {
+    const box = document.createElement("p");
+    box.className = "scope-note";
+    box.appendChild(element("span", "Scope", "scope-label"));
+    if (typeof types === "string") {
+        box.appendChild(element("span", types, "scope-type"));
+    } else {
+        for (const type of types) {
+            const chip = element("span", "", "scope-type");
+            chip.append(typeSwatch(type), type);
+            box.appendChild(chip);
+        }
+    }
+    if (reason) box.appendChild(element("span", reason, "scope-reason"));
+    return box;
 }
 
 // ---- Distribution charts ---------------------------------------------------------

@@ -1,4 +1,5 @@
 #include "code_evolution.h"
+#include "references.h"
 
 #include <algorithm>
 #include <cctype>
@@ -73,10 +74,109 @@ ChangeKind kindOfChange(const std::filesystem::path& path)
     return ChangeKind::Source;
 }
 
+static std::string trimmed(const std::string& text)
+{
+    const size_t start = text.find_first_not_of(" \t\r");
+    if (start == std::string::npos)
+        return "";
+    const size_t end = text.find_last_not_of(" \t\r");
+    return text.substr(start, end - start + 1);
+}
+
+// True if the frontmatter (between a first line "---" and the next "---") has
+// "alwaysApply: true".
+static bool alwaysApplies(const std::string& text)
+{
+    size_t start = 0;
+    bool inFrontmatter = false;
+    while (start < text.size())
+    {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos)
+            end = text.size();
+        const std::string line = trimmed(text.substr(start, end - start));
+        start = end + 1;
+
+        if (line == "---")
+        {
+            if (inFrontmatter)
+                return false;   // end of the frontmatter
+            inFrontmatter = true;
+            continue;
+        }
+        if (!inFrontmatter)
+            return false;   // no frontmatter: it must start on the first line
+        const size_t colon = line.find(':');
+        if (colon != std::string::npos && trimmed(line.substr(0, colon)) == "alwaysApply")
+            return lowercase(trimmed(line.substr(colon + 1))) == "true";
+    }
+    return false;
+}
+
+std::vector<std::string> ruleGlobs(const std::string& text, const std::filesystem::path& configPath)
+{
+    std::vector<std::string> globs;
+    if (alwaysApplies(text))
+        return globs;
+
+    const std::string folder = scopeOf(configPath).generic_string();
+    for (const Reference& reference : findReferences(text))
+    {
+        if (reference.kind != ReferenceKind::Glob)
+            continue;
+        std::string pattern = reference.text;
+        if (pattern.compare(0, 2, "./") == 0)
+            pattern = pattern.substr(2);
+        else if (pattern.compare(0, 1, "/") == 0)
+            pattern = pattern.substr(1);
+        if (!pattern.empty() && pattern.back() == '/')
+            pattern += "**";   // a folder: everything in it
+        if (pattern.empty())
+            continue;
+        if (pattern.find('/') == std::string::npos)
+            pattern = "**/" + pattern;
+        if (!folder.empty())
+            pattern = folder + "/" + pattern;
+        if (std::find(globs.begin(), globs.end(), pattern) == globs.end())
+            globs.push_back(pattern);
+    }
+    return globs;
+}
+
+bool appliesTo(const CodeScope& scope, const std::string& path)
+{
+    if (!isUnder(path, scope.folder) || kindOfChange(path) != ChangeKind::Source)
+        return false;
+    if (scope.globs.empty())
+        return true;
+    for (const std::string& glob : scope.globs)
+    {
+        if (matchesGlob(glob, path))
+            return true;
+    }
+    return false;
+}
+
+std::vector<std::string> sourceFilesOf(const CodeScope& scope, const std::vector<std::string>& repoFiles)
+{
+    std::vector<std::string> found;
+    for (const std::string& file : repoFiles)
+    {
+        if (appliesTo(scope, file))
+            found.push_back(file);
+    }
+    return found;
+}
+
 // For sorting scopes by folder, the root ("") first.
 static bool byFolder(const CodeScope& a, const CodeScope& b)
 {
     return a.folder < b.folder;
+}
+
+bool isComparedWithCode(ConfigType type)
+{
+    return type == ConfigType::Context || type == ConfigType::Rule;
 }
 
 std::vector<CodeScope> findCodeScopes(const ConfigFileCollection& configs,
@@ -87,7 +187,7 @@ std::vector<CodeScope> findCodeScopes(const ConfigFileCollection& configs,
     std::vector<CodeScope> scopes;
     for (const ConfigFile& config : configs.getConfigs())
     {
-        if (config.isSymlink())
+        if (config.isSymlink() || !isComparedWithCode(config.getType()))
             continue;
         auto found = history.find(config.getPath().string());
         if (found == history.end() || found->second.commits.empty())
@@ -138,7 +238,7 @@ static void addCodeCommit(CodeScope& scope, const std::string& date)
 }
 
 void countCodeChanges(CodeScope& scope, const FileCommits& folderCommits, const CommitFiles& filesBySha,
-                      const std::set<std::string>& codeWithoutFiles)
+                      const std::set<std::string>& codeWithoutFiles, bool allCodeListed)
 {
     // Incomplete only if the fetched folder commits stop before this file's change.
     const bool reachesBack = !folderCommits.commits.empty() &&
@@ -161,7 +261,8 @@ void countCodeChanges(CodeScope& scope, const FileCommits& folderCommits, const 
         {
             if (codeWithoutFiles.count(commit.sha) == 0)
             {
-                scope.complete = false;   // its files weren't fetched
+                if (!allCodeListed)
+                    scope.complete = false;   // its files weren't fetched
                 continue;
             }
             // A code change, but which source files it changed isn't known.
@@ -170,12 +271,12 @@ void countCodeChanges(CodeScope& scope, const FileCommits& folderCommits, const 
             continue;
         }
 
-        // A code change: at least one source file in this folder. A commit changing only
-        // docs, lockfiles, config files or other folders doesn't count.
+        // A code change: at least one source file the scope applies to. A commit changing
+        // only docs, lockfiles, config files, other folders or files outside the globs doesn't count.
         bool changedCode = false;
         for (const std::string& file : found->second)
         {
-            if (isUnder(file, scope.folder) && kindOfChange(file) == ChangeKind::Source)
+            if (appliesTo(scope, file))
             {
                 sourceFiles.insert(file);
                 changedCode = true;
@@ -197,6 +298,7 @@ void to_json(nlohmann::json& j, const CodeScope& scope)
     j = nlohmann::json{
         {"path", scope.config.string()},
         {"folder", scope.folder.string()},
+        {"globs", scope.globs},
         {"last_config_change", scope.lastConfigChange},
         {"code_commits", scope.codeCommits},
         {"source_files", scope.sourceFiles ? nlohmann::json(*scope.sourceFiles) : nlohmann::json(nullptr)},
