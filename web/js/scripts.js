@@ -2177,9 +2177,8 @@ function unclassifiedHeadings(unclassified) {
 //   file_differences: [{ source, groups: [{ agents, rules }] }]   (rules: indexes in rules)
 //   files:   [{ path, link, type, written_for, read, too_large, ok, unread }]
 //   files_read, complete
-// Shows what stands out: a table of what each agent may do, conflicts, and what has no
-// effect. file_differences isn't used: the table's subagent and skill rows show them. Fetched the first time the Permissions
-// tab shows, once per analysis.
+// Findings, what each agent may do, conflicts and what has no effect.
+// Fetched the first time the Permissions tab shows, once per analysis.
 
 const permissions = { box: null, repo: "", loaded: false, request: 0 };
 
@@ -2279,16 +2278,17 @@ function permissionsContent(data) {
 // ---- Findings
 
 // A finding opens to the declarations behind it, with a link to each source.
-function findingRow({ agent, summary, evidence }, byPath) {
+function findingRow({ agent, subject, summary, evidence }, byPath) {
     const item = document.createElement("li");
     const details = document.createElement("details");
     const head = document.createElement("summary");
-    head.append(agentList([agent]), "  ", summary);
+    head.append(agent ? agentList([agent]) : element("strong", subject + "  ·"), " ", summary);
     details.append(head, limitedList(evidence, ({ record, label, text }) => {
         const line = element("li", "", "permission-line reference-head");
-        line.append(element("span", label, "permission-action"),
-                    element("code", text || record.pattern, "permission-pattern"),
-                    pathLink(byPath.get(record.source) || { path: record.source }));
+        line.append(element("span", label, "permission-action"));
+        const value = text ?? record.pattern;
+        if (value) line.append(element("code", value, "permission-pattern"));
+        line.append(pathLink(byPath.get(record.source) || { path: record.source }));
         return line;
     }));
     item.appendChild(details);
@@ -2376,6 +2376,113 @@ function soleFindings(agent, conflicts, rules) {
     });
 }
 
+// A missing tool list grants the parent's available tools. An empty list grants none.
+function inheritsTools(rule) {
+    return rule.scope === "subagent" && rule.key === "tools" && rule.effect === "availability" &&
+           rule.implicit === true && rule.pattern === "*" && rule.decision === "allow";
+}
+
+function inheritanceReason(rule, agent) {
+    if (agent === "Cursor" && rule.dialect === "Cursor") return "uses parent tools";
+    if (agent === "Cursor" && !appliesTo(rule, "Claude")) return "ignores Claude’s tool list";
+    if (agent === "Codex") return "inherits session tools and approval policy";
+    return "no tool list specified";
+}
+
+function inheritedFindings(agent, rules, modes, covered) {
+    const tools = rules.filter((r) => r.scope === "subagent" && r.effect === "availability" &&
+                                      r.status !== "no_effect" && appliesTo(r, agent));
+    const subagents = groupBySource(tools);
+    const settings = groupBySource(modes.filter((m) => m.scope === "subagent" && m.status !== "no_effect" &&
+                                                       appliesTo(m, agent)));
+    const evidence = [];
+    let limited = 0;
+    for (const [source, list] of subagents) {
+        const record = list.find(inheritsTools);
+        if (!record || covered.has(record)) continue;
+        const removed = list.filter((r) => r.decision === "deny").map((r) => r.pattern);
+        if (removed.includes("*")) continue;
+        const details = [];
+        if (removed.length) {
+            ++limited;
+            details.push("except " + removed.join(", "));
+        }
+        for (const mode of settings.get(source) || []) details.push(mode.key + " = " + mode.value);
+        if (record.status === "needs_trust") details.push("after trust");
+        evidence.push({ record, label: inheritanceReason(record, agent), text: details.join(" · ") });
+    }
+    if (!evidence.length) return [];
+    const count = evidence.length;
+    const total = subagents.size === 1 ? "1 subagent" : count + " of " + plural(subagents.size, "subagent");
+    const exclusions = count === 1 ? " with exclusions" : " · " + limited + " with exclusions";
+    const summary = total + (count === 1 ? " inherits" : " inherit") + " the parent’s tools" +
+                    (limited ? exclusions : "");
+    return [{ agent, summary, evidence }];
+}
+
+// Compare the tool sets themselves. Different records can both mean every tool.
+function sharedFileFindings(agents, differences, rules) {
+    const findings = [];
+    for (const file of recordsWith(differences, "source")) {
+        const sets = new Map();
+        if (!Array.isArray(file.groups)) continue;
+        for (const group of file.groups.filter(isObject)) {
+            const readers = agentNamesIn(group.agents).filter((a) => agents.includes(a));
+            const own = rulesAt(group.rules, rules).filter((r) => r.source === file.source && r.status !== "no_effect");
+            if (!readers.length || !own.length) continue;
+            const set = toolSet(own, true);
+            if (!sets.has(set.key)) sets.set(set.key, { ...set, readers: [] });
+            sets.get(set.key).readers.push(...readers);
+        }
+        if (sets.size < 2) continue;
+        const parts = [];
+        const evidence = [];
+        for (const set of sets.values()) {
+            const names = set.readers.join(", ");
+            parts.push(names + " — " + set.summary);
+            for (const record of set.rules) {
+                const text = inheritsTools(record) ? inheritanceReason(record, set.readers[0]) : toolWord(record);
+                const label = record.implicit ? names : names + " · " + ruleMeaning(record);
+                evidence.push({ record, label, text });
+            }
+        }
+        const subject = shortFileName(file.source) + " (" + evidence[0].record.scope + ")";
+        findings.push({ subject, summary: parts.join(" · "), evidence });
+    }
+    return findings;
+}
+
+// A missing rule leaves the decision open. Only compare explicit decisions here.
+function decisionFindings(agents, comparisons, rules) {
+    const findings = [];
+    for (const comparison of recordsWith(comparisons, "subject")) {
+        if (!comparison.differs) continue;
+        const decisions = [["denied", "deny"], ["asked", "ask"], ["allowed", "allow"]];
+        if (decisions.filter(([field]) => agentNamesIn(comparison[field]).length).length < 2) continue;
+        const matching = rulesAt(comparison.rules, rules);
+        const parts = [];
+        const evidence = [];
+        for (const [field, decision] of decisions) {
+            const readers = agentNamesIn(comparison[field]).filter((a) => agents.includes(a));
+            for (const agent of readers) {
+                const own = matching.filter((r) => appliesTo(r, agent) && r.decision === decision && r.status !== "no_effect");
+                if (!own.length) continue;
+                const trust = own.every((r) => r.status === "needs_trust") ? " after trust" : "";
+                const word = own.every((r) => r.effect === "availability") ? ruleMeaning(own[0]) : DECISION_WORDS[decision];
+                parts.push(agent + " — " + word + trust);
+                for (const record of own) evidence.push({ record, label: agent + " · " + ruleMeaning(record) });
+            }
+        }
+        if (new Set(evidence.map((e) => e.record.decision)).size < 2) continue;
+        const missing = agentNamesIn(comparison.none).filter((a) => agents.includes(a));
+        if (missing.length) parts.push(missing.join(", ") + " — no rule");
+        const kind = [comparison.target, comparison.action].filter(Boolean).join(" ");
+        const subject = comparison.subject + " (" + kind + ")";
+        findings.push({ subject, summary: parts.join(" · "), evidence });
+    }
+    return findings;
+}
+
 function permissionFindings(agents, rules, modes, hooks, servers, data, byPath) {
     const box = element("section", "", "permission-findings");
     box.appendChild(element("h4", "Findings", "permission-heading"));
@@ -2388,18 +2495,23 @@ function permissionFindings(agents, rules, modes, hooks, servers, data, byPath) 
         box.appendChild(part);
     }
     const broad = [];
+    const inherited = [];
     const trust = [];
     for (const agent of agents) {
         const covered = new Set(conflicts.filter((c) => agentNamesIn(c.agents).includes(agent))
                                          .map((c) => rules[c.covered]));
         broad.push(...broadFindings(agent, grants, rules, covered));
+        inherited.push(...inheritedFindings(agent, rules, modes, covered));
         trust.push(...trustFindings(agent, rules, modes, hooks, servers, covered));
     }
     section("Broad grants", broad);
+    section("Inherited tools", inherited);
+    section("Shared files with different rules", sharedFileFindings(agents, data.file_differences, rules));
+    section("Different decisions", decisionFindings(agents, data.comparisons, rules));
     section("Requires trust", trust);
     section("Overridden grants", agents.flatMap((a) => soleFindings(a, conflicts, rules)));
     if (box.children.length === 1) {
-        box.appendChild(note("No broad grants, trust requirements or grants overridden by a single rule found in the declarations compared."));
+        box.appendChild(note("No findings in the declarations compared."));
     }
     if (data.conflicts_cut) box.appendChild(note("The conflict list was cut short. Some overrides may be missing."));
     return box;
@@ -2644,7 +2756,8 @@ function toolSetRows(agents, scopedRules, tickMeaning, wordForTools) {
         }
         if (sets.size === 0) continue;
         const main = mostCommonSet([...sets.values()]);
-        const key = [...sets].map(([agent, set]) => agent + "=" + set.key).join("|") + "|" + main.key;
+        const key = [...sets].map(([agent, set]) => agent + "=" + set.key).join("|") + "|" + main.key +
+                    "|" + main.rules.some(inheritsTools);
         if (!rows.has(key)) rows.set(key, { main, sets, sources: [], scopes: new Set() });
         rows.get(key).sources.push(source);
         rows.get(key).scopes.add(list[0].scope);
@@ -2671,6 +2784,7 @@ function setParts(rules) {
 // "every tool", "no tools" or the pattern.
 function toolWord(rule) {
     if (rule.pattern !== "*") return rule.pattern;
+    if (inheritsTools(rule)) return "inherited tools";
     return rule.decision === "deny" ? "no tools" : "every tool";
 }
 
@@ -2684,7 +2798,7 @@ function toolSet(rules, wordForTools) {
         const shown = names.length > 4 ? names.slice(0, 4).join(", ") + " +" + (names.length - 4) : names.join(", ");
         const word = part.word === "only" && !wordForTools ? "" : part.word;
         return list.every((r) => r.pattern === "*") || !word ? shown : word + " " + shown;
-    }).join("; ");
+    }).join(" · ");
     return { key, summary, rules: sorted };
 }
 
@@ -2698,7 +2812,7 @@ function mostCommonSet(sets) {
 }
 
 // The rules of a set as tool chips, each part after its word: "pre-approved  Bash  Read
-// refused  Grep"; "every tool (not specified)".
+// refused  Grep"; "inherited tools".
 function toolSetLabel(set, wordForTools) {
     const label = document.createDocumentFragment();
     for (const { part, rules } of setParts(set.rules)) {
@@ -2816,19 +2930,16 @@ function modeLabel(mode) {
 
 // ---- Conflicts, no effect
 
-// A rule within a list: "tools Read", "every tool (not specified)", "refused Bash".
+// A rule within a list: "tools Read", "inherited tools", "refused Bash".
 function rulePart(rule) {
     const part = document.createElement("span");
     part.className = "permission-part";
-    if (rule.effect !== "availability" || rule.decision !== "allow") {
+    if (rule.effect !== "availability" || (rule.decision !== "allow" && rule.pattern !== "*")) {
         part.appendChild(element("span", ruleMeaning(rule), "permission-action"));
     }
-    if (rule.pattern === "*") part.appendChild(element("span", rule.decision === "deny" ? "no tools" : "every tool", "permission-every"));
+    if (rule.pattern === "*") part.appendChild(element("span", toolWord(rule), "permission-every"));
     else part.appendChild(element("code", rule.pattern, "permission-pattern"));
-    if (rule.implicit === true) {
-        part.appendChild(element("span", "(not specified)", "permission-action"));
-        if (typeof rule.note === "string") part.title = capitalize(rule.note) + ".";
-    }
+    if (rule.implicit && rule.note) part.title = capitalize(rule.note) + ".";
     return part;
 }
 

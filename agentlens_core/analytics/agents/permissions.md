@@ -86,7 +86,8 @@ The readers were split by agent so that each file stays readable. Each one decid
     - It only counts for the agents both records apply to. Claude's list turns a `.mcp.json` server off for Claude, not for Copilot.
     - `disabledFor` and `disabledBy` say for whom and by which setting. The server is not removed, because it is still declared.
   - `respectGeminiIgnore: false` makes `.geminiignore`'s rules NoEffect.
-  - Not applied: Gemini's `mcp.allowed` (an allowlist, so the servers it leaves out are off), `disableAllHooks`, and Claude's `enabledMcpjsonServers` and `enableAllProjectMcpServers`, which decide what a user is asked about, not what is turned off.
+  - The page applies `disableAllHooks` to the agents named by that setting when showing findings and the matrix.
+  - Not applied: Gemini's `mcp.allowed` (an allowlist, so the servers it leaves out are off), and Claude's `enabledMcpjsonServers` and `enableAllProjectMcpServers`, which decide what a user is asked about, not what is turned off.
 - `mayDeclarePermissions` says which files the handler reads: those of the types a reader handles. Plugin files and symlinks are left out.
 - **Both shapes of Codex's `network.domains`** are read, a table with `allow`/`deny` lists and a domain → `"allow"`/`"deny"` table, because the docs don't show the exact shape.
 
@@ -102,26 +103,27 @@ What stands out in a repository is rarely one rule. It is how rules relate: some
   - MCP: `server/tool`, from Claude's `mcp__s__t`, Gemini's `mcp_s_t` (split at the first `_`, so a server name with `_` is cut wrongly), Copilot's `s/t`, Cursor's `s:t`, and server names in lists (`s/*`).
   - An ignore file's `!` line gets no subject: it only takes files back out of the lines above, so it isn't an allow worth comparing.
 - **Covering** (`subjectCovers`): equal values, `*`, a shell prefix that starts the other command at a word boundary (`git *` covers `git push *` but not `gitk`), a folder's `/**`, a `*.` host suffix, a server's `s/*`. A written or implicit `*` tool covers every target. An action covers its own and `""` covers both. Any other glob is only compared as text.
-- **Conflicts** (`findConflicts`): a rule that never applies, for some agents, because a stricter one covers it.
+- **Conflicts** (`findRestrictions`): a rule that never applies, for some agents, because a stricter one covers it.
   - The stricter decision wins: deny over ask over allow. That is how Claude (deny, then ask, then allow), Codex (the most restrictive match) and Copilot decide. Gemini's priorities only matter in policies, which have no effect.
   - A tool list (Availability) is only covered by a deny: asking first is how listed tools work, not a conflict.
   - A subagent's, skill's or command's rule only covers rules in its own file. A whole-agent rule covers everything.
   - NoEffect rules take no part. A NeedsTrust allow covered by an active deny is still a conflict: once trusted, it still never applies.
-  - One conflict per covered rule, with its strictest cover. Several denies covering the same allow would only repeat it. At most `MAX_CONFLICTS` (500), with `conflictsCut`.
+  - Each agent gets its strictest cover. Agents with the same winner share one conflict. The search still checks every other candidate so `soleFor` identifies agents with just one full cover. The conflict list stops at `MAX_CONFLICTS` (500) and sets `conflictsCut`, while broad grants are still checked.
   - A broad allow with a narrower deny (allow `git *`, deny `git push *`) is not a conflict: it is the usual way to carve something out, and both rules apply.
   - Only ask and deny rules are tried as the stricter rule. There are usually few, so the search stays fast in a repository with hundreds of skills.
+- **Broad grants** (`findRestrictions`) include explicit permission grants for an entire target, all tools on one MCP server or a command with any arguments. A prefix with a fixed subcommand such as `git status *` is outside this check. Tool availability alone gives no pre-approval. The grant lists the agents where it survives and the indexes of narrower ask or deny rules within its scope. Each exception still has its own agents.
 - **Subject comparisons** (`findComparisons`): what each of the repository's agents decides about one subject. The page's table is built from them.
   - Whole-agent rules are grouped by target and subject value. Then the other whole-agent rules that cover one of a group's rules are added (`addCoveringRules`). Claude's `Bash` deny thus joins the `rm -rf *` of a Codex rule, and Claude counts as denying it. Without that, Claude's cell would say "no rule" for something it denies. This was found while testing the page (version 4).
-  - A comparison is kept if the agents don't all decide the same way (`differs`), or if any agent denies or asks. A rule every agent denies alike still stands out. One that every agent allows alike doesn't.
+  - Every comparable subject is kept. Otherwise a broad grant could appear in Findings and be missing from the matrix, especially with just one agent.
   - "The repository's agents" (`RepoPermissions::agents`) are the agents a record applies to, limited to those the repository has files of their own for (`configured`, from `written_for`, passed by the handler).
     - Without that limit, a Claude-only repository showed three agents: Claude's settings hooks and `.claude/agents` are also read by Copilot and Cursor (n8n, December 2026). The page's agent chips use the same rule, so the tab and the summary agree.
     - Agents that only read a shared file (AGENTS.md, `.agents/skills`, `.mcp.json`) aren't counted either. A shared skill whose `allowed-tools` only Copilot applies is then left out of a repository without Copilot files, as in PostHog.
     - If no configured agent has a record (for example, Cursor files with no rules next to a `.mcp.json`), every agent a record applies to is kept, so the records still show.
     - Conflicts and file differences are limited to these agents too.
-    - With one agent nothing differs, but what it denies or asks is still listed.
+    - With one agent nothing differs, but its declared decisions still appear.
   - Version 3 had `differences` instead: only the groups that differ, without covering rules. The page then had to rebuild the groups that every agent denies alike, using exact matching only.
   - Each agent gets its strictest decision in the group, or `none`.
-  - Groups are by exact value, so `.env` and `.env*` are different rows. File rules with different actions share a row, so Claude's `Read(./.env)` and Cursor's `.cursorignore` `.env` meet.
+  - Groups are by exact value, so `.env` and `.env*` are different rows. Read and write are compared separately, as are fetch and search. If a general rule and a specific action name the same subject, the general rule participates in both rows. A general rule on its own keeps one row. Each alternative of a command is matched separately in the matrix.
 - **File differences** (`findFileDifferences`): a subagent, skill or command file that gives its agents different rules, such as a `.claude/agents` file whose `tools` apply to Claude and Copilot while Cursor gets every tool. Agents are grouped by the exact rules they get from the file.
 - **Why in core, not in the page:** the matching has many cases per agent, and tests in C++ keep them right. The page only groups and words the results.
 

@@ -9,7 +9,7 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
 - **Snapshots saved without blob shas** get them from the tree, fetched at most once per request, as in topics and references.
 - **The reply:**
   - `rules`, `modes`, `hooks`, `servers`: every file's records together, from `combinePermissions`. That applies what one file does to another: MCP servers turned off by a settings file, and `.geminiignore` turned off by `respectGeminiIgnore`. Each record keeps its `source`. Each rule also has `action` and `subjects`, its comparable form.
-  - `agents`, `conflicts` (with `conflicts_cut`), `comparisons` and `file_differences`: how the rules compare (see "Comparing rules" in the core note). They refer to rules by their index in `rules`, to keep the reply small.
+  - `agents`, `conflicts` (with `conflicts_cut`), `broad_grants`, `comparisons` and `file_differences`: how the rules compare (see "Comparing rules" in the core note). They refer to rules by their index in `rules`, to keep the reply small.
   - `files`: one entry per file. Each has `path`, `link`, `type`, `written_for` and `read`, plus:
     - `too_large`;
     - once read, `ok` (valid in its format) and `unread` (what the reader couldn't read).
@@ -30,4 +30,5 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
   - 3: rules compared: `action` and `subjects` on each rule, and `agents`, `conflicts`, `conflicts_cut`, `differences`, `file_differences`.
   - 4: `differences` became `comparisons`. These count the rules that cover a subject and have a `differs` flag, and they also keep subjects that every agent denies or asks about alike.
   - 5: only the agents the repository has files of their own for are compared (`configured`, collected from every config file's `written_for`, not only the files read for permissions).
+  - 6: Findings uses `broad_grants` with narrower exceptions and `sole_for` on each conflict. Comparisons include unanimous grants and an `action` so distinct actions on the same subject can have different decisions.
 - `MAX_PERMISSIONS_FILE_SIZE = 256 KiB`: larger files are not read.

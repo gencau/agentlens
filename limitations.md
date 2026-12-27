@@ -109,7 +109,8 @@ What configuration files allow, ask about or deny, compared across agents (Analy
   - paths and hosts only when written the same way, apart from `./`, `**/` and a folder's `/**`;
   - other globs are compared as text, so `.env` and `.env*` count as different.
   - Only agents with a file in their own format are compared. Agents that only read another agent's files or shared files (AGENTS.md, `.agents/skills`, `.mcp.json`) are left out, and so are rules only they apply.
-- **Effects between files:** only MCP servers turned off by a settings file, and `.geminiignore` turned off by `respectGeminiIgnore`. Others are shown but not applied: an allowlist of servers (Gemini's `mcp.allowed`), `disableAllHooks`, and which servers a user approved.
+- **Findings** use the same approximate matches. Broad grants cover an entire target, all tools on one MCP server or a command with any arguments. A sole restriction is the only matching rule that covers the whole grant. Narrower restrictions may still apply. Trust counts describe declarations, including restrictions, and can include overridden entries if the conflict list was cut short.
+- **Effects between files** include MCP servers turned off by a settings file, `.geminiignore` turned off by `respectGeminiIgnore` and hooks marked off by an applicable `disableAllHooks` setting. The analysis leaves Gemini's `mcp.allowed` allowlist and individual server approvals unresolved.
 
 ## Caching and the server
 
