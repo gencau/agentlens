@@ -389,11 +389,17 @@ TEST(ConfigTypeTest, TestSettingsFiles) {
     EXPECT_EQ(classifyConfig(".github/workflows/copilot-setup-steps.yml"), ConfigType::Settings);
     EXPECT_EQ(classifyConfig(".codex/rules/default.rules"), ConfigType::Settings);         // Codex permissions
     EXPECT_EQ(classifyConfig(".gemini/policies/shell.toml"), ConfigType::Settings);        // Gemini permissions
+    EXPECT_EQ(classifyConfig(".geminiignore"), ConfigType::Settings);                      // Gemini ignore file
+    EXPECT_EQ(classifyConfig("packages/web/.geminiignore"), ConfigType::Settings);
+    EXPECT_EQ(classifyConfig(".github/allowed_models.txt"), ConfigType::Settings);         // Copilot CLI models
 
     EXPECT_FALSE(classifyConfig("settings.json").has_value());                    // no agent folder
     EXPECT_FALSE(classifyConfig(".claude/my-settings.json").has_value());         // exact name only
     EXPECT_FALSE(classifyConfig(".claude/sub/settings.json").has_value());        // directly in .claude only
     EXPECT_FALSE(classifyConfig(".github/workflows/ci.yml").has_value());
+    EXPECT_FALSE(classifyConfig("allowed_models.txt").has_value());              // only in .github
+    EXPECT_FALSE(classifyConfig(".vscode/settings.json").has_value());           // mostly editor settings
+    EXPECT_FALSE(classifyConfig(".grok/config.toml").has_value());               // Grok Build: not tracked yet
 }
 
 TEST(ConfigTypeTest, TestHookFiles) {
@@ -565,6 +571,7 @@ TEST(ConfigTypeTest, TestAgentsOfEachFile) {
         ".agents/skills/deploy/SKILL.md",
         ".codex/hooks.json",
         ".mcp.json",
+        ".claude/settings.json",
     });
 
     // Open standards are written for no single agent.
@@ -582,6 +589,8 @@ TEST(ConfigTypeTest, TestAgentsOfEachFile) {
     EXPECT_EQ(configs.at("CLAUDE.md").readBy, Agent::Claude | Agent::Copilot | Agent::Cursor);
     EXPECT_EQ(configs.at(".claude/commands/review.md").writtenFor, Agent::Claude);
     EXPECT_EQ(configs.at(".claude/commands/review.md").readBy, Agent::Claude | Agent::Copilot);
+    // Claude's settings also hold hooks, which Copilot and Cursor run.
+    EXPECT_EQ(configs.at(".claude/settings.json").readBy, Agent::Claude | Agent::Copilot | Agent::Cursor);
 
     EXPECT_EQ(configs.at(".github/copilot-instructions.md").writtenFor, Agent::Copilot);
     EXPECT_EQ(configs.at(".github/copilot-instructions.md").readBy, Agent::Copilot);
@@ -631,6 +640,7 @@ TEST(ConfigTypeTest, TestCursorFiles) {
     EXPECT_EQ(classifyConfig(".cursor/hooks.json"), ConfigType::Hook);
     EXPECT_EQ(classifyConfig(".cursor/mcp.json"), ConfigType::MCP);
     EXPECT_EQ(classifyConfig(".cursor/permissions.json"), ConfigType::Settings);
+    EXPECT_EQ(classifyConfig(".cursor/sandbox.json"), ConfigType::Settings);
     EXPECT_EQ(classifyConfig(".cursor/environment.json"), ConfigType::Settings);
     EXPECT_EQ(classifyConfig(".cursorignore"), ConfigType::Settings);
 

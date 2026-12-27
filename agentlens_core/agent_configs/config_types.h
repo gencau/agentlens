@@ -63,7 +63,7 @@ std::optional<Agents> agentFromString(std::string_view name);
 
 // Version of the classification rules. Snapshots saved with another version are
 // classified again the next time the repository is analyzed.
-constexpr int CLASSIFICATION_VERSION = 2;
+constexpr int CLASSIFICATION_VERSION = 3;
 
 // What a configuration file is, who it is written for and who reads it.
 struct ClassifiedConfig

@@ -17,6 +17,7 @@ The values in the last section are the current constants in the code. Change the
   - hooks and MCP servers configured inside a settings file count as `Settings`, not as hooks or MCP servers;
   - `AGENTS.md` is not listed as read by Claude, because Claude Code reads it only when there is no `CLAUDE.md`, which a path rule can't express;
   - a bare `plugin.json` counts as a plugin only when its folder also holds plugin files, since other tools use the same file name.
+- **Not recognized:** `.vscode/settings.json`, though it can hold Copilot's tool approvals, because most repositories have it for editor settings only; and the `.grok/` files of "Grok Build", the name Cursor's docs now use, until it is clear whether that is a separate agent.
 - **Very large trees.** GitHub cuts a file listing at about 100,000 entries or 7 MB. AgentLens then lists the tree folder by folder, with at most 100 extra requests. A repository that needs more, or where a part fails, is analyzed from the cut listing, and some files may be missing. That listing is kept for the commit, so a part that failed is not retried until the branch moves.
 - **Symlink targets.** For at most 50 symlinked configuration files per analysis, AgentLens looks up where the link points. Beyond that, a link is still shown as a link, but its target is unknown.
 

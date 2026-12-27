@@ -27,6 +27,7 @@ constexpr NameRule nameRules[] = {
     {".cursorrules",          ConfigType::Context,  Agent::Cursor, Agent::Cursor},                   // older, before .cursor/rules
     {".cursorignore",         ConfigType::Settings, Agent::Cursor, Agent::Cursor},                   // files the agent must not read
     {".cursorindexingignore", ConfigType::Settings, Agent::Cursor, Agent::Cursor},                   // files left out of the index
+    {".geminiignore",         ConfigType::Settings, Agent::Gemini, Agent::Gemini},                   // files the agent's tools leave out
 };
 
 // A file inside a folder. The folder can be anywhere in the repository:
@@ -70,16 +71,18 @@ constexpr FolderRule folderRules[] = {
     {".cursor/skills",       "SKILL.md",                "",                 true,  ConfigType::Skill,    Agent::Cursor,  Agent::Cursor},
 
     // Settings
-    {".claude",              "settings.json",           "",                 false, ConfigType::Settings, Agent::Claude,  Agent::Claude | Agent::Cursor},    // also holds hooks, which Cursor runs
-    {".claude",              "settings.local.json",     "",                 false, ConfigType::Settings, Agent::Claude,  Agent::Claude | Agent::Cursor},    // personal
+    {".claude",              "settings.json",           "",                 false, ConfigType::Settings, Agent::Claude,  Agent::Claude | Agent::Copilot | Agent::Cursor},    // also holds hooks, which Copilot and Cursor run
+    {".claude",              "settings.local.json",     "",                 false, ConfigType::Settings, Agent::Claude,  Agent::Claude | Agent::Copilot | Agent::Cursor},    // personal
     {".codex",               "config.toml",             "",                 false, ConfigType::Settings, Agent::Codex,   Agent::Codex},                     // also MCP, hooks
     {".gemini",              "settings.json",           "",                 false, ConfigType::Settings, Agent::Gemini,  Agent::Gemini},                    // also MCP, hooks
     {".github/copilot",      "settings.json",           "",                 false, ConfigType::Settings, Agent::Copilot, Agent::Copilot},                   // Copilot CLI
     {".github/copilot",      "settings.local.json",     "",                 false, ConfigType::Settings, Agent::Copilot, Agent::Copilot},                   // Copilot CLI, personal
+    {".github",              "allowed_models.txt",      "",                 false, ConfigType::Settings, Agent::Copilot, Agent::Copilot},                   // Copilot CLI: the models allowed
     {".github/workflows",    "copilot-setup-steps.yml", "",                 false, ConfigType::Settings, Agent::Copilot, Agent::Copilot},                   // cloud agent
     {".codex/rules",         "",                        ".rules",           false, ConfigType::Settings, Agent::Codex,   Agent::Codex},                     // command permissions
     {".gemini/policies",     "",                        ".toml",            false, ConfigType::Settings, Agent::Gemini,  Agent::Gemini},                    // command permissions
     {".cursor",              "permissions.json",        "",                 false, ConfigType::Settings, Agent::Cursor,  Agent::Cursor},                    // command permissions
+    {".cursor",              "sandbox.json",            "",                 false, ConfigType::Settings, Agent::Cursor,  Agent::Cursor},                    // sandbox: file and network access
     {".cursor",              "cli.json",                "",                 false, ConfigType::Settings, Agent::Cursor,  Agent::Cursor},                    // older CLI permissions
     {".cursor",              "environment.json",        "",                 false, ConfigType::Settings, Agent::Cursor,  Agent::Cursor},                    // cloud agents
     {".cursor",              "worktrees.json",          "",                 false, ConfigType::Settings, Agent::Cursor,  Agent::Cursor},                    // setup of parallel agents
