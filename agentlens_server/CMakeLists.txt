@@ -14,6 +14,7 @@ set(snapshot_sources
 set(analytics_sources
     analytics/drift.cpp
     analytics/introductions.cpp
+    analytics/permission_history.cpp
     analytics/code_evolution.cpp
     analytics/references.cpp
     analytics/topics.cpp)
@@ -57,6 +58,7 @@ add_executable(agentlens_server_tests
     tests/snapshot_test.cpp
     tests/drift_test.cpp
     tests/introductions_test.cpp
+    tests/permission_history_test.cpp
     tests/code_evolution_test.cpp
     tests/references_test.cpp
     tests/topics_test.cpp

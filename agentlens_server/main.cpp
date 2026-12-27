@@ -163,6 +163,18 @@ int main()
                 send(res, handlePermissions(repoName, sha));
             });
 
+    svr.Get("/api/permission-history",
+            [](const Request &req, Response &res)
+            {
+                const std::string repo = req.get_param_value("repo");
+                const size_t slash = repo.find('/');
+                if (slash == std::string::npos || slash == 0 || slash + 1 == repo.size() ||
+                    repo.find('/', slash + 1) != std::string::npos || repo.find("..") != std::string::npos ||
+                    repo.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._/") != std::string::npos)
+                    return send(res, errorResponse(400, "invalid 'repo' param"));
+                send(res, handlePermissionHistory(repo, req.get_param_value("sha"), req.get_param_value("base")));
+            });
+
     // The web files, which the browser must check for a newer version before using its copy.
     svr.set_mount_point("/", AGENTLENS_WEB_DIR, {{"Cache-Control", "no-cache"}});
 

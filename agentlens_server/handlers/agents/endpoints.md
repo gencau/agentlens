@@ -9,7 +9,7 @@ The request handlers behind the server's `/api/*` routes. `main.cpp` checks the 
 - `code_evolution_handler`: `/api/codeevolution`.
 - `references_handler`: `/api/references`, plus `hasReferences`, which topics uses too.
 - `topics_handler`: `/api/topics`.
-- `permissions_handler`: `/api/permissions`.
+- `permissions_handler` serves `/api/permissions` and `/api/permission-history`.
 - `handler_common`: what they all use (replies, snapshot loading, saved results, blob texts), the rules for `*_VERSION` constants, the pattern every analysis handler follows and the cache layout on disk.
 
 ## Design

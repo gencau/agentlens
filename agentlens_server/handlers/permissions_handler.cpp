@@ -1,5 +1,7 @@
 #include "permissions_handler.h"
 #include "../core/repo_tree.h"
+#include "../core/analyze.h"
+#include "../analytics/permission_history.h"
 
 #include "../snapshot/store.h"
 #include "../logging/logging.h"
@@ -36,18 +38,19 @@ namespace
     }
 } // namespace
 
-ApiResponse handlePermissions(const std::string& repoName, const std::string& sha)
+struct PermissionSnapshot
 {
-    JsonSnapshotStore store;
-    GitHubMetadata metadata;
-    std::optional<RepoSnapshot> repoSnap;
-    if (auto error = loadSnapshot(repoName, sha, store, metadata, repoSnap))
-        return *error;
+    RepoPermissions permissions;
+    json files = json::array();
+    int read = 0;
+    bool complete = true;
+    Agents configured = 0;
+};
 
-    // Computed before for this sha, by the same rules.
-    if (auto cached = loadCachedResult(store, repoName, metadata.commitSha, PERMISSIONS_FILENAME, PERMISSIONS_VERSION))
-        return jsonResponse(200, *cached);
-
+// Read one revision with the same file selection and size checks for both views.
+static PermissionSnapshot readSnapshot(const std::string& repoName, const std::string& sha,
+                                       const ConfigFileCollection& configs, JsonSnapshotStore& store)
+{
     bool failed = false;   // GitHub stopped answering: keep what we have, don't ask again
     std::map<std::string, std::string> blobShas;   // path -> blob sha, for snapshots saved without them
     bool treeFetched = false;
@@ -56,7 +59,7 @@ ApiResponse handlePermissions(const std::string& repoName, const std::string& sh
     std::vector<FilePermissions> read;
     json files = json::array();
     Agents configured = 0;   // agents with a file in their own format, of any type
-    for (const ConfigFile& config : repoSnap->getConfigFiles().getConfigs())
+    for (const ConfigFile& config : configs.getConfigs())
     {
         configured |= config.getWrittenFor();
         if (!mayDeclarePermissions(config))
@@ -64,7 +67,7 @@ ApiResponse handlePermissions(const std::string& repoName, const std::string& sh
         const std::string path = config.getPath().generic_string();
         json entry = {
             {"path", path},
-            {"link", fileLink(repoName, metadata.commitSha, config.getPath())},
+            {"link", fileLink(repoName, sha, config.getPath())},
             {"type", std::string(toString(config.getType()))},
             {"written_for", writtenForName(config)}
         };
@@ -85,7 +88,7 @@ ApiResponse handlePermissions(const std::string& repoName, const std::string& sh
         if (blobSha.empty() && !treeFetched)
         {
             treeFetched = true;
-            auto [treeResponse, treeComplete] = getRepoTree(repoName, metadata.commitSha, store);
+            auto [treeResponse, treeComplete] = getRepoTree(repoName, sha, store);
             if (treeResponse.ok())
             {
                 for (const GitHubTreeFile& file : parseFilesFromJson(treeResponse.body))
@@ -114,18 +117,103 @@ ApiResponse handlePermissions(const std::string& repoName, const std::string& sh
         files.push_back(entry);
     }
 
-    json reply = combinePermissions(read, configured);
+    return {combinePermissions(read, configured), std::move(files), filesRead, filesRead == toRead, configured};
+}
+
+ApiResponse handlePermissions(const std::string& repoName, const std::string& sha)
+{
+    JsonSnapshotStore store;
+    GitHubMetadata metadata;
+    std::optional<RepoSnapshot> repoSnap;
+    if (auto error = loadSnapshot(repoName, sha, store, metadata, repoSnap))
+        return *error;
+
+    // Computed before for this sha, by the same rules.
+    if (auto cached = loadCachedResult(store, repoName, metadata.commitSha, PERMISSIONS_FILENAME, PERMISSIONS_VERSION))
+        return jsonResponse(200, *cached);
+
+    PermissionSnapshot snapshot = readSnapshot(repoName, metadata.commitSha, repoSnap->getConfigFiles(), store);
+    json reply = snapshot.permissions;
     reply["version"] = PERMISSIONS_VERSION;
-    reply["files"] = files;
-    reply["files_read"] = filesRead;
-    const bool complete = filesRead == toRead;
-    reply["complete"] = complete;
+    reply["files"] = std::move(snapshot.files);
+    reply["files_read"] = snapshot.read;
+    reply["complete"] = snapshot.complete;
 
     // Saved when every file was read: a later request reads the others.
-    if (complete)
+    if (snapshot.complete)
     {
         if (const std::error_code ec = store.saveJson(repoName, metadata.commitSha, PERMISSIONS_FILENAME, reply))
             logLine("could not save permissions of " + repoName + ": " + ec.message());
     }
+    return jsonResponse(200, reply);
+}
+
+// Do not turn a missing or malformed permission file into an apparent change of access.
+static json problems(const PermissionSnapshot& snapshot)
+{
+    json issues = json::array();
+    for (const json& file : snapshot.files)
+    {
+        if (!file.value("ok", false) || !file.at("unread").empty())
+            issues.push_back(file.at("path"));
+    }
+    return issues;
+}
+
+ApiResponse handlePermissionHistory(const std::string& repoName, const std::string& sha, const std::string& base)
+{
+    JsonSnapshotStore store;
+    GitHubMetadata metadata;
+    std::optional<RepoSnapshot> head;
+    if (auto error = loadSnapshot(repoName, sha, store, metadata, head))
+        return *error;
+    if (!head->hasCommits())
+        return errorResponse(409, "Open Maintenance again to load the commit history.");
+
+    const auto revisions = permissionRevisions(head->getConfigFiles(), *head->getCommits(), metadata.commitSha);
+    json reply = {{"revisions", revisions}, {"head", GitHubCommit{metadata.commitSha, metadata.committerDate}}};
+    if (revisions.empty() && base.empty())
+        return jsonResponse(200, reply);
+
+    // Only a commit in this snapshot's permission history can select a cached tree.
+    const GitHubCommit* selected = nullptr;
+    for (const GitHubCommit& revision : revisions)
+    {
+        if (base.empty() || revision.sha == base)
+        {
+            selected = &revision;
+            break;
+        }
+    }
+    if (!selected || selected->sha.size() != 40 ||
+        selected->sha.find_first_not_of("0123456789abcdef") != std::string::npos)
+        return errorResponse(400, "Choose a commit from this repository’s permission history.");
+    reply["base"] = *selected;
+
+    auto [response, previous] = getAnalyzedRepo(repoName, selected->sha, store);
+    if (!previous)
+    {
+        reply["error"] = "Could not load the earlier tree. " + response.error;
+        return jsonResponse(200, reply);
+    }
+    if (!head->getFetchComplete() || !previous->m_complete)
+    {
+        reply["error"] = "The repository tree is incomplete. Missing files could change the comparison.";
+        return jsonResponse(200, reply);
+    }
+
+    auto before = readSnapshot(repoName, selected->sha, previous->m_collection, store);
+    auto after = readSnapshot(repoName, metadata.commitSha, head->getConfigFiles(), store);
+    reply["before_issues"] = problems(before);
+    reply["after_issues"] = problems(after);
+    if (!reply["before_issues"].empty() || !reply["after_issues"].empty())
+    {
+        reply["error"] = "Some files could not be fully read. A comparison could mistake missing rules for changes.";
+        return jsonResponse(200, reply);
+    }
+    // A configured agent can have no rules at one end of the comparison.
+    before.permissions.agents |= before.configured;
+    after.permissions.agents |= after.configured;
+    reply["changes"] = permissionChanges(before.permissions, after.permissions);
     return jsonResponse(200, reply);
 }

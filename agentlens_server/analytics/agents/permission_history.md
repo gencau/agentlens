@@ -1,0 +1,15 @@
+# Permission history
+
+`permissionRevisions` collects distinct commits from the histories of current files accepted by `mayDeclarePermissions`. It skips the analyzed commit and orders the rest by committer date, then by SHA for ties. These dates select real trees. Replaying individual file edits in timestamp order could create a configuration that never existed, especially across merges.
+
+`permissionChanges` compares the two combined rule sets using the same readers and `subjectCovers` matcher as Permissions.
+
+- Take the union of comparable subjects for each agent. Compare a command alternative separately and expand a general file or network rule into its two actions. This catches a narrow exception added under an unchanged broad grant.
+- A whole-agent subject can move between files. A subagent, skill or command is identified by scope and source path. Its own rules apply only in that scope. A global denial can override a subagent tool. A global approval cannot make a tool appear in the subagent's tool list.
+- Compare the strictest decision covering each subject at each revision. Prefer an active rule to an equally strict trust-dependent rule. Reordering, redundant rules, normalized spelling changes and unchanged decisions disappear. Each changed subject includes a winning rule from each side when one exists. A switch between an explicit subagent list and inheritance shows the list as evidence.
+- Only comparable declarations on both sides can give a direction. Deny, ask and allow are ordered from most to least restrictive. For subagent tool availability, a finite list falls between no tools and all tools. Removing an override can reveal another matching rule, so compare the winning decisions before checking for missing coverage.
+- When the decision and effect stay the same, requiring folder trust narrows an allowance and weakens a denial. Removing the requirement reverses each direction. This compares the conditions on the declaration. The user's actual trust choice is unknown. A prompt can lead to either outcome, so a change to its trust condition alone has no direction.
+- A skill can lose its last local approval while an agent-wide allowance still covers the command. Compare the two trust conditions in that case and flag that only one commit had scoped rules. The rule sets alone cannot distinguish a file that lost its last rule from a deleted file.
+- A subject with no matching declaration on one side is marked `added` or `removed`. Defaults and user settings can determine access in that case. A renamed scoped file can appear as a removal and an addition. Changes between availability and approval and other comparisons without a direction are marked `changed`.
+- Counts describe subjects per agent and scope. Several can come from a single declaration. A single broad restriction may outweigh many small approvals, so the page reports mixed changes whenever both directions occur.
+- Modes, hooks and MCP server definitions are outside the comparison. Tool rules about MCP servers still participate. Current parsers apply to both revisions, including today's limitations on globs, command prefixes and ignored settings.

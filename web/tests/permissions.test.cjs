@@ -82,3 +82,36 @@ test("a missing decision is distinct from an explicit allowance", () => {
     assert.match(row.summary, /Claude — denied .* Codex — allowed after trust .* Cursor — no rule/);
     assert.equal(row.evidence.length, 2);
 });
+
+test("only comparable decisions affect the direction of permission history", () => {
+    const up = { direction: "broader" };
+    const down = { direction: "narrower" };
+    assert.match(page.historyVerdict([up, up, down]), /Mixed/);
+    for (const direction of ["added", "removed", "changed"]) {
+        const change = { direction };
+        assert.equal(page.historyVerdict([change]), "Permission declarations changed");
+        assert.match(page.historyVerdict([up, change]), /Broader/);
+        assert.match(page.historyVerdict([down, change]), /Narrower/);
+    }
+    assert.match(page.historyVerdict([]), /No change/);
+});
+
+test("history puts both directions first even when coverage changes arrive first", () => {
+    const trust = { direction: "narrower", subject: "playwright-cli *" };
+    const rows = [{ direction: "changed" }, { direction: "removed" }, { direction: "added" }, trust];
+    const groups = page.historyGroups(rows);
+    assert.equal(groups[0].label, "Less permissive");
+    assert.equal(groups[0].changes[0], trust);
+    assert.equal(page.historyVerdict(rows), "Narrower declared access");
+    const mixed = page.historyGroups([...rows, { direction: "broader" }]);
+    assert.deepEqual(Array.from(mixed, (group) => group.label), [
+        "More permissive", "Less permissive", "Newly covered by a rule", "No longer covered by a rule", "Other changes",
+    ]);
+});
+
+test("history labels missing decisions, inheritance and trust separately", () => {
+    assert.equal(page.historyDecision(null), "No rule");
+    assert.equal(page.historyDecision(empty), "No tools");
+    assert.equal(page.historyDecision(inherited), "Inherited tools");
+    assert.equal(page.historyDecision({decision: "allow", status: "needs_trust"}), "Allowed after trust");
+});

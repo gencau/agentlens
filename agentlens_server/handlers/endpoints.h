@@ -6,7 +6,7 @@
 //   code_evolution_handler  /api/codeevolution
 //   references_handler      /api/references
 //   topics_handler          /api/topics
-//   permissions_handler     /api/permissions
+//   permissions_handler     /api/permissions, /api/permission-history
 // What they share (replies, snapshot loading, saved results) is in handler_common.
 
 #include "repo_handlers.h"

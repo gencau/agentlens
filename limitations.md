@@ -112,6 +112,14 @@ What configuration files allow, ask about or deny, compared across agents (Analy
 - **Findings** use the same approximate matches. Broad grants cover an entire target, all tools on one MCP server or a command with any arguments. A sole restriction is the only matching rule that covers the whole grant. Narrower restrictions may still apply. Trust counts describe declarations, including restrictions, and can include overridden entries if the conflict list was cut short.
 - **Effects between files** include MCP servers turned off by a settings file, `.geminiignore` turned off by `respectGeminiIgnore` and hooks marked off by an applicable `disableAllHooks` setting. The analysis leaves Gemini's `mcp.allowed` allowlist and individual server approvals unresolved.
 
+## Permission history
+
+- The Maintenance tab compares two repository trees. The earliest selectable commit is the oldest available change to a current permission file at its current path. The history limits above apply. Files deleted since the chosen commit are included when present in its tree. Changes reversed between the two commits are invisible.
+- The comparison uses today's readers for both commits and ranks declared decisions and tool availability. It excludes modes, hook behavior, server definitions and rules without a comparable subject. Incomplete trees and reported file or parsing problems prevent a verdict.
+- Only comparable decisions at both commits contribute to the direction of change. If a matching rule exists at only one commit, the page shows the change in coverage and leaves the effect of defaults and user settings open. Switching between availability and approval has no direction.
+- Requiring trust for an existing allowance narrows the grant. Requiring trust for an existing denial weakens the restriction. A change to trust alone for a prompt has no direction. The comparison includes a project-wide rule that still covers a command after its skill loses its last rule. It cannot tell from the rules alone whether the skill still exists or whether the user trusts the folder.
+- The counts are per agent, scope, action and subject. One rule can affect many subjects. Changes in both directions yield a mixed result regardless of the counts.
+
 ## Caching and the server
 
 - **Results are cached per commit, forever.** A commit never changes, so a finished result is reused. Partial results are not saved, so a reload continues. A result computed by older rules is recomputed once its version number is raised.

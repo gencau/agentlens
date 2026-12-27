@@ -578,7 +578,7 @@ function getCommits(repo) {
 
 let maintenanceOpen = false;
 let maintenanceTab = 0;           // 0: Commits, 1: Context file co-evolution, 2: Code co-evolution,
-                                  // 3: References; kept between openings, back to 0 for each analysis
+                                  // 3: References, 4: Permission history. Reset for each analysis.
 let maintenanceRequest = 0;       // id of the latest request; older replies are ignored
 let maintenanceTypes = new Map(); // path -> type, from the latest analysis
 let maintenanceFiles = new Map(); // path -> file (with its GitHub link), from the latest analysis
@@ -623,10 +623,7 @@ async function loadMaintenance(repo) {
     if (request === maintenanceRequest && body.isConnected) body.replaceChildren(...content);
 }
 
-// Notes about missing history first (they apply to both tabs), then two tabs:
-// Commits, with a row of type filters (when there is more than one type) over the view of
-// the chosen type (all files at first, see maintenanceView), and Context file
-// co-evolution, the mirrored context files (see mirrorSection).
+// Notes about missing history, then the maintenance tabs.
 function maintenanceContent(data, repo) {
     const { commits, byFile } = readCommits(data);
     if (byFile.length === 0) return [note("No agent configuration files to look at.")];
@@ -658,24 +655,190 @@ function maintenanceContent(data, repo) {
 
     const mirrorsPanel = document.createElement("div");
     mirrorsPanel.appendChild(mirrorSection(data.mirrors));
+    const history = permissionHistoryPanel(repo);
 
     content.push(tabs("maintenance", [
         { label: "Commits", panel: commitsPanel },
         { label: "Context file co-evolution", panel: mirrorsPanel },
         { label: "Code co-evolution", panel: codeEvolutionBox(repo) },
         { label: "References", panel: referencesBox(repo) },
+        { label: "Permission history", panel: history.panel },
     ], maintenanceTab, (i) => {
         maintenanceTab = i;
-        loadTab(i);
+        loadTab(i, history);
     }));
-    loadTab(maintenanceTab);   // the tab chosen last time
+    loadTab(maintenanceTab, history);   // the tab chosen last time
     return content;
 }
 
-// The last two tabs fetch their content the first time they show.
-function loadTab(i) {
+// Fetch the more expensive analyses only when selected.
+function loadTab(i, history) {
     if (i === 2) loadCodeEvolution();
     if (i === 3) loadReferences();
+    if (i === 4) history.load();
+}
+
+// ---- Permission history -------------------------------------------------------
+// Compare an earlier revision with the commit pinned by /api/analyze.
+function permissionHistoryPanel(repo) {
+    const panel = element("div", "", "permission-history");
+    const controls = element("div", "", "history-controls");
+    const result = document.createElement("div");
+    result.setAttribute("aria-live", "polite");
+    const select = document.createElement("select");
+    const query = repoQuery(repo);
+    let started = false;
+    let request = 0;
+    panel.append(scopeNote(["Settings", "Subagent", "Skill", "Command", "Hook", "MCP"],
+        "Compares permission rules and tool availability at two commits. Modes, hook behavior and server declarations are excluded."),
+        controls, result);
+
+    async function compare() {
+        const current = ++request;
+        const base = select.value;
+        result.replaceChildren(waiting("Comparing permission files at both commits…", true));
+        try {
+            const data = await getJson("/api/permission-history?" + query + (base ? "&base=" + encodeURIComponent(base) : ""));
+            if (current !== request) return;
+            if (!data.base) {
+                result.replaceChildren(note("No earlier commit was found for the current permission files."));
+                return;
+            }
+            if (!select.options.length) {
+                for (const revision of data.revisions) {
+                    const option = element("option", dateText(revision.date) + " · " + revision.sha.slice(0, 7));
+                    option.value = revision.sha;
+                    select.appendChild(option);
+                }
+                select.value = data.base.sha;
+                const label = element("label", "Compare from ");
+                label.appendChild(select);
+                controls.append(label, "to ", historyCommit(repo, data.head, true));
+            }
+            result.replaceChildren(...historyResult(repo, data));
+            if (!data.error) return;
+        } catch (err) {
+            if (current !== request) return;
+            result.replaceChildren(element("p", err.message, "analytics-note error"));
+        }
+        const retry = element("button", "Try again", "text-button");
+        retry.type = "button";
+        retry.addEventListener("click", compare);
+        result.appendChild(retry);
+    }
+    select.addEventListener("change", compare);
+    return { panel, load() {
+        if (started) return;
+        started = true;
+        compare();
+    } };
+}
+
+function historyCommit(repo, commit, withDate) {
+    const label = (withDate ? dateText(commit.date) + " · " : "") + commit.sha.slice(0, 7);
+    return safeLink("https://github.com/" + repo + "/commit/" + commit.sha, label, "intro-date");
+}
+
+function historyVerdict(changes) {
+    const broader = changes.some((c) => c.direction === "broader");
+    const narrower = changes.some((c) => c.direction === "narrower");
+    if (broader && narrower) return "Mixed changes to declared access";
+    if (broader) return "Broader declared access";
+    if (narrower) return "Narrower declared access";
+    return changes.length ? "Permission declarations changed" : "No change in comparable permissions";
+}
+
+// Show both directions ahead of changes in coverage, including after filtering.
+function historyGroups(rows) {
+    const groups = [];
+    for (const [direction, label] of [
+        ["broader", "More permissive"],
+        ["narrower", "Less permissive"],
+        ["added", "Newly covered by a rule"],
+        ["removed", "No longer covered by a rule"],
+        ["changed", "Other changes"],
+    ]) {
+        const changes = rows.filter((c) => c.direction === direction);
+        if (changes.length) groups.push({ label, changes });
+    }
+    return groups;
+}
+
+function historyResult(repo, data) {
+    const context = note("Earlier commits come from the history of current permission files. The first option is the oldest available. ");
+    context.append(historyCommit(repo, data.base, false), " → ", historyCommit(repo, data.head, false));
+    if (data.error) {
+        const issues = [context, element("p", data.error, "analytics-note error")];
+        for (const [label, paths] of [["Earlier", data.before_issues], ["Analyzed", data.after_issues]]) {
+            if (paths?.length) issues.push(note(label + " commit · " + paths.join(", ")));
+        }
+        return issues;
+    }
+    const changes = data.changes;
+    const view = document.createElement("div");
+    const agents = AGENT_ORDER.filter((a) => changes.some((c) => c.agent === a));
+    const filter = document.createElement("select");
+    filter.setAttribute("aria-label", "Filter permission changes by agent");
+    filter.appendChild(element("option", "All agents"));
+    for (const agent of agents) filter.appendChild(element("option", agent));
+    const heading = element("div", "", "history-controls");
+    const title = document.createElement("strong");
+    heading.appendChild(title);
+    if (agents.length > 1) heading.appendChild(filter);
+    function show() {
+        const rows = filter.selectedIndex > 0 ? changes.filter((c) => c.agent === filter.value) : changes;
+        title.textContent = historyVerdict(rows);
+        view.replaceChildren();
+        if (!rows.length) return;
+        for (const { label, changes: group } of historyGroups(rows)) {
+            const section = element("section", "", "mirror-group");
+            section.append(element("h4", label + " (" + group.length + ")", "permission-heading"),
+                           limitedList(group, (c) => historyRow(repo, data, c)));
+            view.appendChild(section);
+        }
+        view.appendChild(note("Only comparable decisions at both commits count toward the direction of change. " +
+            "When no rule applies, access depends on agent defaults and user settings. Counts are per agent and scope."));
+    }
+    filter.addEventListener("change", show);
+    show();
+    return [heading, view, context];
+}
+
+function historyDecision(record) {
+    if (!record) return "No rule";
+    if (record.decision === "listed") return "Only " + record.pattern;
+    const trust = record.status === "needs_trust" ? " after trust" : "";
+    if (record.effect === "availability" && record.pattern === "*") {
+        return (record.decision === "deny" ? "No tools" : record.implicit ? "Inherited tools" : "All tools") + trust;
+    }
+    return capitalize(ruleMeaning(record)) + trust;
+}
+
+function historyRow(repo, data, change) {
+    const item = document.createElement("li");
+    const details = element("details", "", "history-change");
+    const head = document.createElement("summary");
+    head.append(agentList([change.agent]), " ");
+    if (change.subject !== "*") head.append(element("code", change.subject, "permission-pattern"), " ");
+    else if (change.target !== "tool") head.append("all ");
+    head.append([change.target === "tool" && change.subject === "*" ? "tools" : change.target, change.action].filter(Boolean).join(" "));
+    if (change.source) head.append(" · " + change.scope + " " + shortFileName(change.source));
+    head.append(" · ", element("strong", historyDecision(change.before) + " → " + historyDecision(change.after)));
+    details.appendChild(head);
+    if (change.reason) details.appendChild(note(change.reason + "."));
+    for (const [label, record, commit] of [["Before", change.before, data.base], ["After", change.after, data.head]]) {
+        const line = element("div", "", "permission-line reference-head");
+        line.append(element("span", label, "permission-action"), historyCommit(repo, commit, false));
+        if (record) {
+            const path = record.source;
+            const link = "https://github.com/" + repo + "/blob/" + commit.sha + "/" + path.split("/").map(encodeURIComponent).join("/");
+            line.append(element("code", record.implicit ? historyDecision(record) : record.pattern, "permission-pattern"),
+                        pathLink({ path, link }));
+        } else line.append("No matching rule");
+        details.appendChild(line);
+    }
+    item.appendChild(details);
+    return item;
 }
 
 // ---- Code co-evolution ------------------------------------------------------------

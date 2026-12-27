@@ -32,3 +32,11 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
   - 5: only the agents the repository has files of their own for are compared (`configured`, collected from every config file's `written_for`, not only the files read for permissions).
   - 6: Findings uses `broad_grants` with narrower exceptions and `sole_for` on each conflict. Comparisons include unanimous grants and an `action` so distinct actions on the same subject can have different decisions.
 - `MAX_PERMISSIONS_FILE_SIZE = 256 KiB`: larger files are not read.
+
+## Permission history
+
+`GET /api/permission-history?repo=owner/repo&sha=<analyzed commit>&base=<earlier commit>` uses the commit histories loaded by Maintenance. Without `base` it selects the oldest available revision of a current permission file. Only a validated SHA from this snapshot's permission history can select a tree. A history with no earlier revision gives an empty `revisions` list.
+
+The response includes the available `revisions`, the analyzed `head`, the chosen `base` and the `changes` from `analytics/permission_history`. The selected tree is classified in full so that files since deleted can participate. Both views share `readSnapshot`. Trees and blobs use their existing caches. The comparison itself is computed on demand, so the format of the existing `permissions.json` cache is unchanged.
+
+Incomplete trees, oversized files, invalid files, unread entries and failed downloads can all mimic removals. In these cases the response keeps the revision choices and provides an error instead of a verdict. For file problems, `before_issues` and `after_issues` give the affected paths.
