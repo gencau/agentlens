@@ -2,6 +2,7 @@
 
 #include "handler_common.h"
 
+#include <functional>
 #include <string>
 
 // GET /api/permissions?repo=owner/repo[&sha=<commit>]
@@ -11,4 +12,5 @@
 ApiResponse handlePermissions(const std::string& repoName, const std::string& sha);
 
 // GET /api/permission-history?repo=owner/repo&sha=<analyzed commit>[&base=<earlier commit>]
-ApiResponse handlePermissionHistory(const std::string& repoName, const std::string& sha, const std::string& base);
+ApiResponse handlePermissionHistory(const std::string& repoName, const std::string& sha, const std::string& base,
+                                    const std::function<bool()>& disconnected = {});

@@ -173,7 +173,8 @@ int main()
                     repo.find('/', slash + 1) != std::string::npos || repo.find("..") != std::string::npos ||
                     repo.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._/") != std::string::npos)
                     return send(res, errorResponse(400, "invalid 'repo' param"));
-                send(res, handlePermissionHistory(repo, req.get_param_value("sha"), req.get_param_value("base")));
+                send(res, handlePermissionHistory(repo, req.get_param_value("sha"), req.get_param_value("base"),
+                                                  req.is_connection_closed));
             });
 
     // The web files, which the browser must check for a newer version before using its copy.

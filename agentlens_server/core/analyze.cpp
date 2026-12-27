@@ -1,7 +1,5 @@
 #include "analyze.h"
-#include "repo_tree.h"
-
-#include "../snapshot/store.h"
+#include "../github/request.h"
 #include "../logging/logging.h"
 #include "../../agentlens_core/agent_configs/config_files.h"
 #include "../../agentlens_core/parsers/json_parser.h"
@@ -10,21 +8,6 @@ using nlohmann::json;
 
 // The most symlink targets fetched per analysis (one request each).
 static constexpr int MAX_SYMLINK_TARGETS = 50;
-
-std::tuple<GitHubResponse, std::optional<AnalyzedRepo>> getAnalyzedRepo(const std::string& repoName,
-                                                                        const std::string& commitSha,
-                                                                        JsonSnapshotStore& store)
-{
-    auto [treeResponse, complete] = getRepoTree(repoName, commitSha, store);
-    if (!treeResponse.ok())
-    {
-        // Error response, no JSON files returned
-        return {treeResponse, std::nullopt};
-    }
-
-    auto collection = classifyTree(repoName, treeResponse.body);
-    return {std::move(treeResponse), AnalyzedRepo{std::move(collection), complete}};
-}
 
 ConfigFileCollection classifyTree(const std::string& repoName, const json& tree)
 {

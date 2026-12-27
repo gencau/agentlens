@@ -160,13 +160,16 @@ static json problems(const PermissionSnapshot& snapshot)
     return issues;
 }
 
-ApiResponse handlePermissionHistory(const std::string& repoName, const std::string& sha, const std::string& base)
+ApiResponse handlePermissionHistory(const std::string& repoName, const std::string& sha, const std::string& base,
+                                    const std::function<bool()>& disconnected)
 {
     JsonSnapshotStore store;
     GitHubMetadata metadata;
     std::optional<RepoSnapshot> head;
     if (auto error = loadSnapshot(repoName, sha, store, metadata, head))
         return *error;
+    if (!head->getFetchComplete())
+        return jsonResponse(200, {{"waiting_for_head", true}, {"head", GitHubCommit{metadata.commitSha, metadata.committerDate}}});
     if (!head->hasCommits())
         return errorResponse(409, "Open Maintenance again to load the commit history.");
 
@@ -190,19 +193,26 @@ ApiResponse handlePermissionHistory(const std::string& repoName, const std::stri
         return errorResponse(400, "Choose a commit from this repository’s permission history.");
     reply["base"] = *selected;
 
-    auto [response, previous] = getAnalyzedRepo(repoName, selected->sha, store);
-    if (!previous)
+    TreeProgress progress;
+    progress.disconnected = disconnected;
+    const TreeMode mode = base.empty() ? TreeMode::Preview : TreeMode::Resume;
+    auto [response, complete] = getRepoTree(repoName, selected->sha, store, mode, &progress);
+    if (!complete)
     {
-        reply["error"] = "Could not load the earlier tree. " + response.error;
-        return jsonResponse(200, reply);
-    }
-    if (!head->getFetchComplete() || !previous->m_complete)
-    {
-        reply["error"] = "The repository tree is incomplete. Missing files could change the comparison.";
+        if (progress.more || (response.ok() && mode == TreeMode::Preview))
+            reply["directories"] = progress.directories;
+        else
+        {
+            const std::string error = response.ok() ? progress.error : response.error;
+            reply["error"] = "Could not finish listing files at the earlier commit " +
+                             selected->sha.substr(0, 7) + "." + (error.empty() ? "" : " " + error);
+        }
         return jsonResponse(200, reply);
     }
 
-    auto before = readSnapshot(repoName, selected->sha, previous->m_collection, store);
+    const auto previous = classifyTree(repoName, response.body);
+    response.body = nullptr;
+    auto before = readSnapshot(repoName, selected->sha, previous, store);
     auto after = readSnapshot(repoName, metadata.commitSha, head->getConfigFiles(), store);
     reply["before_issues"] = problems(before);
     reply["after_issues"] = problems(after);

@@ -127,6 +127,7 @@ form.addEventListener("submit", async (event) => {
     input.removeAttribute("list");
 
     backgroundScan?.abort();
+    historyScan?.abort();
     button.disabled = true;
     results.replaceChildren(waiting("Analyzing " + repo + "… A large repository can take a while the first time.", false));
     try {
@@ -647,6 +648,7 @@ function getCommits(repo) {
     return entry.promise;
 }
 
+let historyScan = null;
 let maintenanceOpen = false;
 let maintenanceTab = 0;           // 0: Commits, 1: Context file co-evolution, 2: Code co-evolution,
                                   // 3: References, 4: Permission history. Reset for each analysis.
@@ -675,11 +677,13 @@ function setMaintenanceOpen(open, repo) {
     if (card) card.hidden = !open;
     if (toggle) toggle.setAttribute("aria-expanded", String(open));
     if (open) loadMaintenance(repo);
+    else historyScan?.abort();
 }
 
 async function loadMaintenance(repo) {
     const body = document.getElementById("maintenance-body");
     if (!body) return;
+    historyScan?.abort();
     const request = ++maintenanceRequest;
     body.replaceChildren(waiting("Loading commits for " + repo + "…", true));
 
@@ -751,6 +755,25 @@ function loadTab(i, history) {
 }
 
 // ---- Permission history -------------------------------------------------------
+// Pin the earlier commit after the first response, including when the server selected it.
+async function fetchHistory(query, base, signal, update) {
+    let directories = base ? 0 : -1;
+    while (!signal.aborted) {
+        const url = "/api/permission-history?" + query + (base ? "&base=" + encodeURIComponent(base) : "");
+        const data = await getJson(url, signal);
+        if (signal.aborted) return;
+        if (data.waiting_for_head || !data.base) return data;
+        if (base && base !== data.base.sha) throw new Error("The earlier commit changed during the scan.");
+        if (data.directories === undefined) return data;
+        if (!Number.isInteger(data.directories) || data.directories <= directories) {
+            throw new Error("The scan of the earlier commit stopped making progress.");
+        }
+        base = data.base.sha;
+        directories = data.directories;
+        update(data);
+    }
+}
+
 // Compare an earlier revision with the commit pinned by /api/analyze.
 function permissionHistoryPanel(repo) {
     const panel = element("div", "", "permission-history");
@@ -760,40 +783,60 @@ function permissionHistoryPanel(repo) {
     const select = document.createElement("select");
     const query = repoQuery(repo);
     let started = false;
-    let request = 0;
     panel.append(scopeNote(["Settings", "Subagent", "Skill", "Command", "Hook", "MCP"],
         "Compares permission rules and tool availability at two commits. Modes, hook behavior and server declarations are excluded."),
         controls, result);
 
+    function showRevisions(data) {
+        if (select.options.length) return;
+        for (const revision of data.revisions) {
+            const option = element("option", dateText(revision.date) + " · " + revision.sha.slice(0, 7));
+            option.value = revision.sha;
+            select.appendChild(option);
+        }
+        select.value = data.base.sha;
+        const label = element("label", "Compare from ");
+        label.appendChild(select);
+        controls.append(label, "to ", historyCommit(repo, data.head, true));
+    }
+
     async function compare() {
-        const current = ++request;
-        const base = select.value;
-        result.replaceChildren(waiting("Comparing permission files at both commits…", true));
+        historyScan?.abort();
+        const scan = new AbortController();
+        historyScan = scan;
+        const stop = element("button", "Stop", "text-button");
+        stop.type = "button";
+        stop.addEventListener("click", () => scan.abort());
+        result.replaceChildren(waiting("Loading the earlier commit for comparison…", true), stop);
         try {
-            const data = await getJson("/api/permission-history?" + query + (base ? "&base=" + encodeURIComponent(base) : ""));
-            if (current !== request) return;
-            if (!data.base) {
+            const data = await fetchHistory(query, select.value, scan.signal, (batch) => {
+                showRevisions(batch);
+                const count = batch.directories ? " " + batch.directories.toLocaleString() + " directory listings checked." : "";
+                result.replaceChildren(waiting("Scanning earlier commit " + batch.base.sha.slice(0, 7) + "…" + count, true), stop);
+            });
+            if (historyScan !== scan || !panel.isConnected) return;
+            if (scan.signal.aborted) {
+                result.replaceChildren(note("Scan of the earlier commit stopped."));
+            } else if (data.waiting_for_head) {
+                result.replaceChildren(note("Waiting for the file list at the analyzed commit " +
+                    data.head.sha.slice(0, 7) + ". The comparison will start when the scan finishes."));
+                return;
+            } else if (!data.base) {
                 result.replaceChildren(note("No earlier commit was found for the current permission files."));
                 return;
+            } else {
+                showRevisions(data);
+                result.replaceChildren(...historyResult(repo, data));
+                if (!data.error) return;
             }
-            if (!select.options.length) {
-                for (const revision of data.revisions) {
-                    const option = element("option", dateText(revision.date) + " · " + revision.sha.slice(0, 7));
-                    option.value = revision.sha;
-                    select.appendChild(option);
-                }
-                select.value = data.base.sha;
-                const label = element("label", "Compare from ");
-                label.appendChild(select);
-                controls.append(label, "to ", historyCommit(repo, data.head, true));
-            }
-            result.replaceChildren(...historyResult(repo, data));
-            if (!data.error) return;
         } catch (err) {
-            if (current !== request) return;
-            result.replaceChildren(element("p", err.message, "analytics-note error"));
+            if (historyScan !== scan || !panel.isConnected) return;
+            result.replaceChildren(scan.signal.aborted ? note("Scan of the earlier commit stopped.") :
+                element("p", err.message, "analytics-note error"));
+        } finally {
+            if (historyScan === scan) historyScan = null;
         }
-        const retry = element("button", "Try again", "text-button");
+        const retry = element("button", scan.signal.aborted ? "Resume" : "Try again", "text-button");
         retry.type = "button";
         retry.addEventListener("click", compare);
         result.appendChild(retry);

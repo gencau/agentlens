@@ -40,4 +40,8 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
 
 The response includes the available `revisions`, the analyzed `head`, the chosen `base` and the `changes` from `analytics/permission_history`. The selected tree is classified in full so that files since deleted can participate. Both views share `readSnapshot`. Trees and blobs use their existing caches. The comparison itself is computed on demand, so the format of the existing `permissions.json` cache is unchanged.
 
-Incomplete trees, oversized files, invalid files, unread entries and failed downloads can all mimic removals. In these cases the response keeps the revision choices and provides an error instead of a verdict. For file problems, `before_issues` and `after_issues` give the affected paths.
+The two file lists can finish at different times. If the analyzed commit is still partial, return `waiting_for_head` and let the main scan refresh Maintenance. Its file list determines which earlier revisions are eligible.
+
+For an earlier commit selected by default, use `TreeMode::Preview` so a large tree can return the revision choices before listing its remaining directories. A progress reply carries `directories` and the selected SHA. The page pins that SHA as `base` on the next request. Explicit selections resume the earlier tree in batches with `TreeMode::Resume`. A failed request identifies the earlier commit and leaves the choices available. The main analysis stays on its own commit.
+
+Only compare two complete trees. Oversized files, invalid files, unread entries and failed downloads can mimic removals. For these cases the response keeps the revision choices and gives the affected paths in `before_issues` and `after_issues` instead of a verdict.
