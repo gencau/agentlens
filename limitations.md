@@ -79,6 +79,17 @@ Context files in one folder that give different agents the same instructions, an
 
 - The first commit of a configuration type is the oldest commit of its current files at their current paths. Because renames are not followed, deleted files are not seen and histories are capped, a type may be older than reported.
 
+## Reading configuration data
+
+Not shown on the page yet: the frontmatter and JSON, TOML and YAML content of configuration files, read for analyses to come.
+
+- **Format from the extension.** `.md`/`.mdc` give their frontmatter, `.json`, `.toml`, `.yml`/`.yaml` their content. Codex `.rules` files (Starlark) and `.cursorignore` are not read.
+- **Frontmatter that isn't valid YAML** (Cursor's unquoted `globs: *.ts`) is read line by line: top-level `key: value` lines and `- item` lists only, without nested fields.
+- **YAML values are typed as YAML reads them**: an unquoted `1.10` is the number 1.1. Infinity, NaN and integers beyond 64 bits stay text.
+- **YAML values longer than 64 characters are always text**, never numbers.
+- **Large YAML documents are rejected**: more than 100,000 values once aliases are expanded, or nesting deeper than 64 levels.
+- JSON may have comments and trailing commas. Only the first document of a multi-document YAML file is read.
+
 ## Caching and the server
 
 - **Results are cached per commit, forever.** A commit never changes, so a finished result is reused. Partial results are not saved, so a reload continues. A result computed by older rules is recomputed once its version number is raised.
@@ -96,14 +107,17 @@ Context files in one folder that give different agents the same instructions, an
 | Repositories per owner | 300 (3 × 100) | `MAX_REPO_PAGES`, `github/request.cpp` |
 | Changed files in a comparison | 300 (GitHub's limit) | `MAX_COMPARE_FILES`, `github/request.cpp` |
 | Paths per GraphQL history query | 15 | `PATHS_PER_QUERY`, `github/request.cpp` |
-| Commit file lists per code evolution request | 200 | `MAX_COMMIT_DETAILS`, `core/code_evolution_handler.cpp` |
-| Non-source files per folder for the GraphQL shortcut | 300 | `MAX_NON_SOURCE_PATHS`, `core/code_evolution_handler.cpp` |
-| Source files a rule's globs match for the GraphQL query | 300 | `MAX_GLOB_PATHS`, `core/code_evolution_handler.cpp` |
-| Commit file lists fetched at once | 3 | `GITHUB_WORKERS`, `core/code_evolution_handler.cpp` |
-| History paths per references request | 400 | `MAX_HISTORY_PATHS`, `core/references_handler.cpp` |
-| Rename checks per references request | 100 | `MAX_RENAME_REQUESTS`, `core/references_handler.cpp` |
-| Largest file read for references | 256 KiB | `MAX_REFERENCE_FILE_SIZE`, `core/references_handler.cpp` |
-| Unclassified headings listed | 40 | `MAX_UNCLASSIFIED`, `core/topics_handler.cpp` |
+| Commit file lists per code evolution request | 200 | `MAX_COMMIT_DETAILS`, `handlers/code_evolution_handler.cpp` |
+| Non-source files per folder for the GraphQL shortcut | 300 | `MAX_NON_SOURCE_PATHS`, `handlers/code_evolution_handler.cpp` |
+| Source files a rule's globs match for the GraphQL query | 300 | `MAX_GLOB_PATHS`, `handlers/code_evolution_handler.cpp` |
+| Commit file lists fetched at once | 3 | `GITHUB_WORKERS`, `handlers/code_evolution_handler.cpp` |
+| History paths per references request | 400 | `MAX_HISTORY_PATHS`, `handlers/references_handler.cpp` |
+| Rename checks per references request | 100 | `MAX_RENAME_REQUESTS`, `handlers/references_handler.cpp` |
+| Largest file read for references | 256 KiB | `MAX_REFERENCE_FILE_SIZE`, `handlers/references_handler.cpp` |
+| Values in one YAML document | 100,000 | `MAX_VALUES`, `agentlens_core/parsers/yaml_parser.cpp` |
+| Nesting in one YAML document | 64 | `MAX_DEPTH`, `agentlens_core/parsers/yaml_parser.cpp` |
+| Longest YAML value read as a number | 64 characters | `MAX_NUMBER_LENGTH`, `agentlens_core/parsers/yaml_parser.cpp` |
+| Unclassified headings listed | 40 | `MAX_UNCLASSIFIED`, `handlers/topics_handler.cpp` |
 | Deepest heading for topics | H3 | `MAX_TOPIC_LEVEL`, `analytics/topics.h` |
 | Largest file treated as a pointer | 150 bytes | `POINTER_MAX_SIZE`, `analytics/drift.h` |
 | Longest extension in prose | 12 characters | `hasFileExtension`, `analytics/references.cpp` |

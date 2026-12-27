@@ -1,4 +1,5 @@
 #include "references.h"
+#include "../../utils/string_utils.h"
 #include "code_evolution.h"   // scopeOf
 
 #include <algorithm>
@@ -34,68 +35,7 @@ std::string_view toString(ReferenceStatus status)
     return "unknown";
 }
 
-// ---- Small text helpers ----------------------------------------------------------------
-
-static bool startsWith(const std::string& text, const std::string& start)
-{
-    return text.compare(0, start.size(), start) == 0;
-}
-
-static bool endsWith(const std::string& text, const std::string& end)
-{
-    return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
-}
-
-static bool contains(const std::string& text, const std::string& part)
-{
-    return text.find(part) != std::string::npos;
-}
-
-static std::string lowercase(std::string text)
-{
-    for (char& c : text)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
-
-static std::string trim(const std::string& text)
-{
-    const auto first = text.find_first_not_of(" \t\r");
-    if (first == std::string::npos)
-        return "";
-    const auto last = text.find_last_not_of(" \t\r");
-    return text.substr(first, last - first + 1);
-}
-
-// Removes these characters from both ends: quotes around a pattern, punctuation after a word.
-static std::string strip(const std::string& text, const std::string& front, const std::string& back)
-{
-    size_t first = 0;
-    size_t last = text.size();
-    while (first < last && front.find(text[first]) != std::string::npos)
-        ++first;
-    while (last > first && back.find(text[last - 1]) != std::string::npos)
-        --last;
-    return text.substr(first, last - first);
-}
-
-static std::vector<std::string> splitLines(const std::string& text)
-{
-    std::vector<std::string> lines;
-    std::string line;
-    for (char c : text)
-    {
-        if (c == '\n')
-        {
-            lines.push_back(line);
-            line.clear();
-        }
-        else if (c != '\r')
-            line += c;
-    }
-    lines.push_back(line);
-    return lines;
-}
+// ---- Paths -------------------------------------------------------------------------------
 
 // "src/api/client.ts" -> "client.ts", "src/" -> "src"
 static std::string lastPart(std::string path)

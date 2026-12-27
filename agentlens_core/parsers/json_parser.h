@@ -4,6 +4,7 @@
 #include <string>
 #include <filesystem>
 #include <cstdint>
+#include <optional>
 #include <nlohmann/json.hpp>
 
 struct GitHubTreeFile
@@ -17,4 +18,9 @@ struct GitHubTreeFile
 };
 
 extern nlohmann::json getJson(const std::string& filename);
+
+// A JSON text as VS Code and the agents accept it: "//" and "/* */" comments and trailing
+// commas are allowed. nullopt if it isn't valid.
+// "{\"servers\": {}, // none yet\n}" -> {"servers": {}}
+std::optional<nlohmann::json> parseJson(const std::string& text);
 extern std::vector<GitHubTreeFile> parseFilesFromJson(const nlohmann::json& jsonFile);

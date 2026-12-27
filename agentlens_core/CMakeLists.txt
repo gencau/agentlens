@@ -9,7 +9,11 @@ add_library(agentlens_core
     agent_configs/config_files.cpp
     traversal/read_files.cpp
     agent_configs/config_types.cpp
-    json/parser.cpp
+    parsers/json_parser.cpp
+    parsers/yaml_parser.cpp
+    parsers/toml_parser.cpp
+    parsers/frontmatter.cpp
+    parsers/config_data.cpp
     analytics/structure.cpp)
 target_include_directories(agentlens_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(agentlens_core PRIVATE -Wall -Wextra -Wpedantic)
@@ -30,9 +34,26 @@ FetchContent_MakeAvailable(json)
 enable_testing()
 add_executable(agentlens_tests
     tests/config_files_test.cpp
-    tests/structure_test.cpp)
+    tests/structure_test.cpp
+    tests/parsers_test.cpp)
 target_link_libraries(agentlens_tests PRIVATE agentlens_core GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(agentlens_tests)
 
+# Parsers for the configuration files' YAML (frontmatter, workflows) and TOML (Codex, Gemini).
+# Only the parsers' .cpp files use them: the headers give everything as nlohmann::json.
+set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(yaml-cpp
+    URL https://github.com/jbeder/yaml-cpp/archive/refs/tags/yaml-cpp-0.9.0.zip)
+FetchContent_MakeAvailable(yaml-cpp)
+
+FetchContent_Declare(tomlplusplus
+    URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.5.2.zip)
+FetchContent_MakeAvailable(tomlplusplus)
+
 target_link_libraries(agentlens_core PUBLIC nlohmann_json::nlohmann_json)
+target_link_libraries(agentlens_core PRIVATE yaml-cpp::yaml-cpp tomlplusplus::tomlplusplus)
+target_link_libraries(agentlens_core PRIVATE agentlens_utils)

@@ -1,4 +1,5 @@
 #include "topics.h"
+#include "../../utils/string_utils.h"
 
 #include <cctype>
 #include <regex>
@@ -41,15 +42,6 @@ std::string_view toString(Topic topic)
 }
 
 // ---- Headings ---------------------------------------------------------------------------
-
-static std::string trim(const std::string& text)
-{
-    const size_t first = text.find_first_not_of(" \t\r");
-    if (first == std::string::npos)
-        return "";
-    const size_t last = text.find_last_not_of(" \t\r");
-    return text.substr(first, last - first + 1);
-}
 
 // The number of spaces a line starts with.
 static size_t indentOf(const std::string& line)

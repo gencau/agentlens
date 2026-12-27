@@ -1,5 +1,6 @@
 #include "commit.h"
 #include "request.h"
+#include "../../utils/string_utils.h"
 
 using namespace std;
 
@@ -39,11 +40,6 @@ std::optional<GitHubCommit> GitHubCommit::fromGitHubApi(const nlohmann::json& j)
     commit.sha = j["sha"].get<std::string>();
     commit.date = j["commit"]["committer"]["date"].get<std::string>();
     return commit;
-}
-
-static bool endsWith(const std::string& text, const std::string& end)
-{
-    return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
 }
 
 // Checks "author": {"type": "Bot"}, a login ending in "[bot]", and a git author

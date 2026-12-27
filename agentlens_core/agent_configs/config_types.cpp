@@ -2,6 +2,7 @@
 #include <string>
 
 #include "config_types.h"
+#include "../../utils/string_utils.h"
 
 // Path rules that classify agent configuration files for Claude Code, Codex, Gemini CLI,
 // GitHub Copilot and Cursor.
@@ -196,12 +197,6 @@ std::optional<Agents> agentFromString(std::string_view name)
             return entry.agent;
     }
     return std::nullopt;
-}
-
-static bool endsWith(const std::string& text, std::string_view suffix)
-{
-    return text.size() >= suffix.size() &&
-           text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
 static bool matchesFileName(const std::string& fileName, const FolderRule& rule)

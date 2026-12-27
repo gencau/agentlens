@@ -1,6 +1,6 @@
 #include "../agent_configs/config_files.h"
 #include "../agent_configs/config_types.h"
-#include "../json/parser.h"
+#include "../parsers/json_parser.h"
 #include <fstream>
 #include <algorithm>
 #include <gtest/gtest.h>

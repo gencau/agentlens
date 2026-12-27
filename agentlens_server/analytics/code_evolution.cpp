@@ -1,5 +1,6 @@
 #include "code_evolution.h"
 #include "references.h"
+#include "../../utils/string_utils.h"
 
 #include <algorithm>
 #include <cctype>
@@ -20,14 +21,6 @@ static const std::set<std::string> DOC_FOLDERS = {"docs", "doc", "documentation"
 // Doc files usually without an extension: "LICENSE", "AUTHORS", ...
 static const std::set<std::string> DOC_NAMES = {"readme", "changelog", "license", "licence",
                                                 "copying", "authors", "notice", "contributors"};
-
-static std::string lowercase(std::string text)
-{
-    for (char& c : text)
-        // casting to unsigned char avoids utf-8 chars to be converted to a negative value.
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
 
 // True if path is in folder or one of its subfolders. folder "" is the repository root,
 // which holds every path.
@@ -74,15 +67,6 @@ ChangeKind kindOfChange(const std::filesystem::path& path)
     return ChangeKind::Source;
 }
 
-static std::string trimmed(const std::string& text)
-{
-    const size_t start = text.find_first_not_of(" \t\r");
-    if (start == std::string::npos)
-        return "";
-    const size_t end = text.find_last_not_of(" \t\r");
-    return text.substr(start, end - start + 1);
-}
-
 // True if the frontmatter (between a first line "---" and the next "---") has
 // "alwaysApply: true".
 static bool alwaysApplies(const std::string& text)
@@ -94,7 +78,7 @@ static bool alwaysApplies(const std::string& text)
         size_t end = text.find('\n', start);
         if (end == std::string::npos)
             end = text.size();
-        const std::string line = trimmed(text.substr(start, end - start));
+        const std::string line = trim(text.substr(start, end - start));
         start = end + 1;
 
         if (line == "---")
@@ -107,8 +91,8 @@ static bool alwaysApplies(const std::string& text)
         if (!inFrontmatter)
             return false;   // no frontmatter: it must start on the first line
         const size_t colon = line.find(':');
-        if (colon != std::string::npos && trimmed(line.substr(0, colon)) == "alwaysApply")
-            return lowercase(trimmed(line.substr(colon + 1))) == "true";
+        if (colon != std::string::npos && trim(line.substr(0, colon)) == "alwaysApply")
+            return lowercase(trim(line.substr(colon + 1))) == "true";
     }
     return false;
 }
