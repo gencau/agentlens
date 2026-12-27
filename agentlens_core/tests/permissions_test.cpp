@@ -898,7 +898,7 @@ TEST(PermissionsTest, StricterRulesCoverOthersForTheAgentsTheyShare)
     EXPECT_FALSE(combined.conflictsCut);
 }
 
-TEST(PermissionsTest, DifferencesShowWhatAgentsDecideAlikeOrNot)
+TEST(PermissionsTest, ComparisonsShowWhatEachAgentDecides)
 {
     const FilePermissions claude = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings),
         R"json({"permissions": {"deny": ["Read(./.env)"]}})json");
@@ -909,21 +909,46 @@ TEST(PermissionsTest, DifferencesShowWhatAgentsDecideAlikeOrNot)
     const RepoPermissions combined = combinePermissions({claude, cursor, codex});
 
     EXPECT_EQ(combined.agents, Agent::Claude | Agent::Codex | Agent::Cursor);
-    ASSERT_EQ(combined.differences.size(), 2u);
-    const AgentDifference& env = combined.differences[0];
+    ASSERT_EQ(combined.comparisons.size(), 2u);
+    const SubjectComparison& env = combined.comparisons[0];
     EXPECT_EQ(env.target, Target::File);
     EXPECT_EQ(env.subject, ".env");
     EXPECT_EQ(env.denied, Agent::Claude | Agent::Cursor);
     EXPECT_EQ(env.none, Agent::Codex);
+    EXPECT_TRUE(env.differs);
     EXPECT_EQ(env.rules.size(), 2u);
 
-    const AgentDifference& roots = combined.differences[1];
+    const SubjectComparison& roots = combined.comparisons[1];
     EXPECT_EQ(roots.subject, "~/.cache/uv");
     EXPECT_EQ(roots.allowed, Agent::Codex);
     EXPECT_EQ(roots.none, Agent::Claude | Agent::Cursor);
 
-    // A single agent has nothing to differ from.
-    EXPECT_TRUE(combinePermissions({claude}).differences.empty());
+    // A single agent differs from no one, but what it denies is still listed.
+    const RepoPermissions alone = combinePermissions({claude});
+    ASSERT_EQ(alone.comparisons.size(), 1u);
+    EXPECT_FALSE(alone.comparisons[0].differs);
+    EXPECT_EQ(alone.comparisons[0].denied, Agent::Claude);
+}
+
+TEST(PermissionsTest, ComparisonsCountTheRulesThatCoverASubject)
+{
+    const FilePermissions claude = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings),
+        R"json({"permissions": {"deny": ["Bash"]}})json");
+    const FilePermissions codex = readPermissions(agentFile(".codex/rules/default.rules", ConfigType::Settings, Agent::Codex),
+        "prefix_rule(pattern = [\"rm\", \"-rf\"], decision = \"forbidden\")\n");
+    const RepoPermissions combined = combinePermissions({claude, codex});
+
+    // Claude denies every command, so it denies rm -rf too: alike, but still listed as denied.
+    ASSERT_EQ(combined.comparisons.size(), 2u);
+    const SubjectComparison& everyCommand = combined.comparisons[0];
+    EXPECT_EQ(everyCommand.subject, "*");
+    EXPECT_EQ(everyCommand.denied, Agent::Claude);
+    EXPECT_EQ(everyCommand.none, Agent::Codex);
+    const SubjectComparison& remove = combined.comparisons[1];
+    EXPECT_EQ(remove.subject, "rm -rf *");
+    EXPECT_EQ(remove.denied, Agent::Claude | Agent::Codex);
+    EXPECT_FALSE(remove.differs);
+    EXPECT_EQ(remove.rules.size(), 2u);
 }
 
 TEST(PermissionsTest, FileDifferencesShowAgentsThatGetOtherRules)
@@ -948,4 +973,29 @@ TEST(PermissionsTest, FileDifferencesShowAgentsThatGetOtherRules)
     EXPECT_EQ(j["file_differences"][0]["groups"][1]["agents"], json::array({"Cursor"}));
     EXPECT_EQ(j["rules"][0]["subjects"], json::array({"*"}));
     EXPECT_EQ(j["rules"][0]["action"], "read");
+}
+
+TEST(PermissionsTest, OnlyConfiguredAgentsAreCompared)
+{
+    // Claude's hooks and subagents are also read by Copilot and Cursor.
+    const FilePermissions settings = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings), R"json({
+        "permissions": {"deny": ["Read(./.env)"]},
+        "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "setup.sh"}]}]}
+    })json");
+    const FilePermissions agent = readPermissions(claudeFile(".claude/agents/finder.md", ConfigType::Subagent),
+        "---\ntools: Read\n---\nFind things.\n");
+
+    const RepoPermissions everyReader = combinePermissions({settings, agent});
+    EXPECT_EQ(everyReader.agents, Agent::Claude | Agent::Copilot | Agent::Cursor);
+    EXPECT_EQ(everyReader.fileDifferences.size(), 1u);   // Cursor gets every tool
+
+    // A repository with files for Claude only compares Claude alone.
+    const RepoPermissions claudeOnly = combinePermissions({settings, agent}, Agent::Claude);
+    EXPECT_EQ(claudeOnly.agents, Agent::Claude);
+    EXPECT_TRUE(claudeOnly.fileDifferences.empty());
+    ASSERT_EQ(claudeOnly.comparisons.size(), 1u);
+    EXPECT_EQ(claudeOnly.comparisons[0].none, 0u);
+
+    // Configured agents with no record at all: every agent a record applies to.
+    EXPECT_EQ(combinePermissions({settings, agent}, Agent::Gemini).agents, everyReader.agents);
 }

@@ -8,7 +8,8 @@
 using nlohmann::json;
 
 // Rule subjects in one form for every agent, and the comparisons made with them: conflicts
-// (a rule a stricter one covers) and differences (agents that don't decide alike).
+// (a rule a stricter one covers), what each agent decides about a subject, and files that
+// give their agents different rules.
 
 // ---- Subjects -------------------------------------------------------------------------
 
@@ -447,8 +448,9 @@ static void findConflicts(RepoPermissions& combined)
         PermissionConflict conflict;
         conflict.stricter = best;
         conflict.covered = covered;
-        conflict.agents = rules[best].appliesTo & rules[covered].appliesTo;
-        combined.conflicts.push_back(conflict);
+        conflict.agents = rules[best].appliesTo & rules[covered].appliesTo & combined.agents;
+        if (conflict.agents != 0)
+            combined.conflicts.push_back(conflict);
     }
 }
 
@@ -480,49 +482,70 @@ static std::vector<Agents> eachAgent(Agents agents)
 }
 
 // Number of categories (denied, asked, allowed, none) that hold at least one agent.
-static int filledCategories(const AgentDifference& difference)
+static int filledCategories(const SubjectComparison& comparison)
 {
     int filled = 0;
-    if (difference.denied != 0)
+    if (comparison.denied != 0)
         ++filled;
-    if (difference.asked != 0)
+    if (comparison.asked != 0)
         ++filled;
-    if (difference.allowed != 0)
+    if (comparison.allowed != 0)
         ++filled;
-    if (difference.none != 0)
+    if (comparison.none != 0)
         ++filled;
     return filled;
 }
 
+// Adds to a subject's rules the other whole-agent rules that cover one of them:
+// Claude's "Bash" deny joins the subject "rm -rf *" of a Codex rule.
+static void addCoveringRules(const std::vector<PermissionRule>& rules, SubjectComparison& comparison)
+{
+    const std::vector<size_t> written = comparison.rules;
+    for (size_t index = 0; index < rules.size(); ++index)
+    {
+        const PermissionRule& wider = rules[index];
+        if (wider.scope != Scope::Agent || !isCompared(wider) ||
+            std::find(comparison.rules.begin(), comparison.rules.end(), index) != comparison.rules.end())
+            continue;
+        for (size_t member : written)
+        {
+            if (subjectCovers(wider, rules[member]))
+            {
+                comparison.rules.push_back(index);
+                break;
+            }
+        }
+    }
+}
+
 // Sorts each agent of the repository by its strictest rule among those of a subject.
-static void decideByAgent(const std::vector<PermissionRule>& rules, Agents repoAgents, AgentDifference& difference)
+static void decideByAgent(const std::vector<PermissionRule>& rules, Agents repoAgents, SubjectComparison& comparison)
 {
     for (Agents agent : eachAgent(repoAgents))
     {
         int strictest = -1;
-        for (size_t index : difference.rules)
+        for (size_t index : comparison.rules)
         {
             if ((rules[index].appliesTo & agent) != 0)
                 strictest = std::max(strictest, strictness(rules[index].decision));
         }
         if (strictest == 2)
-            difference.denied |= agent;
+            comparison.denied |= agent;
         else if (strictest == 1)
-            difference.asked |= agent;
+            comparison.asked |= agent;
         else if (strictest == 0)
-            difference.allowed |= agent;
+            comparison.allowed |= agent;
         else
-            difference.none |= agent;
+            comparison.none |= agent;
     }
 }
 
-// Groups the whole-agent rules by target and subject value, and keeps the groups the
-// repository's agents don't decide alike, in the order they first appear.
-static void findDifferences(RepoPermissions& combined)
+// Groups the whole-agent rules by target and subject value, adds the rules that cover each
+// subject, and keeps the groups that the agents don't decide alike or where one denies or
+// asks, in the order they first appear.
+static void findComparisons(RepoPermissions& combined)
 {
-    if (eachAgent(combined.agents).size() < 2)
-        return;
-    std::vector<AgentDifference> groups;
+    std::vector<SubjectComparison> groups;
     std::map<std::string, size_t> groupOf;
     for (size_t index = 0; index < combined.rules.size(); ++index)
     {
@@ -535,7 +558,7 @@ static void findDifferences(RepoPermissions& combined)
             auto found = groupOf.find(key);
             if (found == groupOf.end())
             {
-                AgentDifference group;
+                SubjectComparison group;
                 group.target = rule.target;
                 group.subject = value;
                 groupOf[key] = groups.size();
@@ -547,11 +570,13 @@ static void findDifferences(RepoPermissions& combined)
                 members.push_back(index);
         }
     }
-    for (AgentDifference& group : groups)
+    for (SubjectComparison& group : groups)
     {
+        addCoveringRules(combined.rules, group);
         decideByAgent(combined.rules, combined.agents, group);
-        if (filledCategories(group) > 1)
-            combined.differences.push_back(group);
+        group.differs = filledCategories(group) > 1;
+        if (group.differs || group.denied != 0 || group.asked != 0)
+            combined.comparisons.push_back(group);
     }
 }
 
@@ -574,6 +599,7 @@ static void findFileDifferences(RepoPermissions& combined)
             if (rule.source == source && rule.scope != Scope::Agent && rule.status != RuleStatus::NoEffect)
                 fileAgents |= rule.appliesTo;
         }
+        fileAgents &= combined.agents;
         FileDifference difference;
         difference.source = source;
         for (Agents agent : eachAgent(fileAgents))
@@ -603,10 +629,12 @@ static void findFileDifferences(RepoPermissions& combined)
     }
 }
 
-void compareRules(RepoPermissions& combined)
+void compareRules(RepoPermissions& combined, Agents configured)
 {
     combined.agents = agentsOf(combined);
+    if ((combined.agents & configured) != 0)
+        combined.agents &= configured;
     findConflicts(combined);
-    findDifferences(combined);
+    findComparisons(combined);
     findFileDifferences(combined);
 }

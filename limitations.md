@@ -93,7 +93,7 @@ Not shown on the page yet: the frontmatter and JSON, TOML and YAML content of co
 
 ## Permissions
 
-What configuration files allow, ask about or deny, for the whole repository or one agent at a time (Analytics, Permissions tab).
+What configuration files allow, ask about or deny, compared across agents (Analytics, Permissions tab).
 
 - **Read**: the settings, rules, policy, ignore, hook and MCP files of Claude Code, Codex, Gemini CLI, Cursor and Copilot, and the frontmatter of their subagents, skills and commands.
 - **Codex `.rules` files are not run**: only top-level calls with literal arguments are read. Variables, loops, functions and `load` are listed as unread, with their line.
@@ -104,11 +104,11 @@ What configuration files allow, ask about or deny, for the whole repository or o
 - **What the user's own settings or trust choice do is unknown**: a rule marked as applying after trust may never apply.
 - **Undefined values are not interpreted**: Codex's MCP approval modes are shown as written.
 - **Files over 256 KiB are not read**; they are listed as too large.
-- **Conflicts and differences are found by matching patterns in one form**, which is approximate:
+- **Conflicts and the comparison between agents are found by matching patterns in one form**, which is approximate:
   - commands are compared by word prefix;
   - paths and hosts only when written the same way, apart from `./`, `**/` and a folder's `/**`;
   - other globs are compared as text, so `.env` and `.env*` count as different.
-  - A difference only counts the agents the repository configures, not every agent that reads its context files.
+  - Only agents with a file in their own format are compared. Agents that only read another agent's files or shared files (AGENTS.md, `.agents/skills`, `.mcp.json`) are left out, and so are rules only they apply.
 - **Effects between files:** only MCP servers turned off by a settings file, and `.geminiignore` turned off by `respectGeminiIgnore`. Others are shown but not applied: an allowlist of servers (Gemini's `mcp.allowed`), `disableAllHooks`, and which servers a user approved.
 
 ## Caching and the server

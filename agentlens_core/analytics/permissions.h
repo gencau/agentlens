@@ -131,9 +131,10 @@ struct PermissionConflict
     Agents agents = 0;                      // the agents for which the covered rule doesn't apply
 };
 
-// Rules for the whole agent about the same thing that the repository's agents don't decide alike.
+// What each of the repository's agents decides about one subject, from the whole-agent rules
+// written for it and those that cover it.
 // .cursorignore ".env" in a repository read by Claude and Cursor -> denied Cursor, none Claude
-struct AgentDifference
+struct SubjectComparison
 {
     Target target = Target::Tool;
     std::string subject;                    // one of the rules' subject values
@@ -141,6 +142,7 @@ struct AgentDifference
     Agents asked = 0;
     Agents allowed = 0;
     Agents none = 0;                        // the repository's agents with no such rule
+    bool differs = false;                   // true if the agents don't all decide alike
     std::vector<size_t> rules;              // indexes in RepoPermissions::rules
 };
 
@@ -166,10 +168,10 @@ struct RepoPermissions
     std::vector<AgentMode> modes;
     std::vector<HookCheck> hooks;
     std::vector<McpServer> servers;
-    Agents agents = 0;                      // every agent a record applies to
+    Agents agents = 0;                      // the agents compared: see combinePermissions
     std::vector<PermissionConflict> conflicts;
     bool conflictsCut = false;              // true if there were more than MAX_CONFLICTS
-    std::vector<AgentDifference> differences;
+    std::vector<SubjectComparison> comparisons;   // those that differ, deny or ask
     std::vector<FileDifference> fileDifferences;
 };
 
@@ -187,8 +189,12 @@ FilePermissions readPermissions(const ConfigFile& file, const std::string& text)
 //   disabledMcpServers, Gemini's mcp.excluded, Codex's enabled = false) gets disabledFor
 //   and disabledBy;
 // - Gemini's "context.fileFiltering.respectGeminiIgnore": false makes .geminiignore's rules NoEffect.
-// Then each rule gets its subject, and the rules are compared (conflicts, differences).
-RepoPermissions combinePermissions(const std::vector<FilePermissions>& files);
+// Then each rule gets its subject, and the rules are compared (conflicts, comparisons).
+// configured: the agents the repository has files of its own for (written_for). Only they
+// are compared, so that Claude's hooks, which Copilot and Cursor also read, don't add
+// those agents to a Claude-only repository. 0, or none of them with a record: every agent
+// a record applies to.
+RepoPermissions combinePermissions(const std::vector<FilePermissions>& files, Agents configured = 0);
 
 // The most conflicts combinePermissions lists.
 constexpr size_t MAX_CONFLICTS = 500;
@@ -205,8 +211,9 @@ RuleSubject ruleSubject(const PermissionRule& rule);
 // "Bash" covers "Bash(npm test)"; "git *" covers "git push *"; "src/**" covers "src/a.ts"
 bool subjectCovers(const PermissionRule& wider, const PermissionRule& covered);
 
-// The conflicts, differences and file differences of the rules; rules must have their subjects.
-void compareRules(RepoPermissions& combined);
+// The conflicts, comparisons and file differences of the rules, for the agents chosen as in
+// combinePermissions; rules must have their subjects.
+void compareRules(RepoPermissions& combined, Agents configured);
 
 // The tools of a frontmatter list, written as a YAML list, with commas, or with spaces.
 // Spaces and commas inside parentheses belong to the tool.
@@ -225,7 +232,7 @@ void to_json(nlohmann::json& j, const HookCheck& hook);
 void to_json(nlohmann::json& j, const McpServer& server);
 void to_json(nlohmann::json& j, const FilePermissions& permissions);
 void to_json(nlohmann::json& j, const PermissionConflict& conflict);
-void to_json(nlohmann::json& j, const AgentDifference& difference);
+void to_json(nlohmann::json& j, const SubjectComparison& comparison);
 void to_json(nlohmann::json& j, const AgentGroup& group);
 void to_json(nlohmann::json& j, const FileDifference& difference);
 void to_json(nlohmann::json& j, const RepoPermissions& permissions);

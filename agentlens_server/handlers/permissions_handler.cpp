@@ -15,7 +15,7 @@ namespace
 {
     const std::filesystem::path PERMISSIONS_FILENAME = "permissions.json";
     // Version of permissions.json; raise it when the results change.
-    constexpr int PERMISSIONS_VERSION = 3;
+    constexpr int PERMISSIONS_VERSION = 5;
     // Larger files are not read: configuration files are small, and every file is parsed.
     constexpr std::uintmax_t MAX_PERMISSIONS_FILE_SIZE = 256 * 1024;
 
@@ -55,8 +55,10 @@ ApiResponse handlePermissions(const std::string& repoName, const std::string& sh
     int filesRead = 0;
     std::vector<FilePermissions> read;
     json files = json::array();
+    Agents configured = 0;   // agents with a file in their own format, of any type
     for (const ConfigFile& config : repoSnap->getConfigFiles().getConfigs())
     {
+        configured |= config.getWrittenFor();
         if (!mayDeclarePermissions(config))
             continue;
         const std::string path = config.getPath().generic_string();
@@ -112,7 +114,7 @@ ApiResponse handlePermissions(const std::string& repoName, const std::string& sh
         files.push_back(entry);
     }
 
-    json reply = combinePermissions(read);
+    json reply = combinePermissions(read, configured);
     reply["version"] = PERMISSIONS_VERSION;
     reply["files"] = files;
     reply["files_read"] = filesRead;

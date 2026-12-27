@@ -20,7 +20,7 @@ The formats come from `methods/agent-permission-formats.md`. This note covers al
   - `permissions_cursor.cpp`: `.cursor/permissions.json`, `sandbox.json`, `cli.json`, `hooks.json`, `mcp.json`, `.cursor/agents`, `.cursorignore`.
   - `permissions_copilot.cpp`: `.github/copilot/settings*.json`, `.github/hooks`, `.github/agents` and `chatmodes`, `.github/prompts`, `.github/skills`, `.github/mcp.json`, `.vscode/mcp.json`.
   - `permissions_shared.cpp`: formats no single agent owns (`writtenFor` 0): `.mcp.json` and `.agents/skills`.
-- `permissions_compare.cpp`: each rule's subject in one form, and the comparisons made with it (conflicts, differences). See "Comparing rules" below.
+- `permissions_compare.cpp`: each rule's subject in one form, and the comparisons made with it (conflicts, subject comparisons, file differences). See "Comparing rules" below.
 
 The readers were split by agent so that each file stays readable. Each one decides which of its agent's files it reads and returns an empty result for the others.
 
@@ -110,8 +110,16 @@ What stands out in a repository is rarely one rule. It is how rules relate: some
   - One conflict per covered rule, with its strictest cover. Several denies covering the same allow would only repeat it. At most `MAX_CONFLICTS` (500), with `conflictsCut`.
   - A broad allow with a narrower deny (allow `git *`, deny `git push *`) is not a conflict: it is the usual way to carve something out, and both rules apply.
   - Only ask and deny rules are tried as the stricter rule. There are usually few, so the search stays fast in a repository with hundreds of skills.
-- **Differences** (`findDifferences`): whole-agent rules grouped by target and subject value, kept when the repository's agents don't all decide the same way.
-  - "The repository's agents" are those any record applies to (`RepoPermissions::agents`). Agents that only read a context file aren't counted, because a column of "no rule" for every agent that reads AGENTS.md would make every rule a difference. With fewer than two agents there are no differences.
+- **Subject comparisons** (`findComparisons`): what each of the repository's agents decides about one subject. The page's table is built from them.
+  - Whole-agent rules are grouped by target and subject value. Then the other whole-agent rules that cover one of a group's rules are added (`addCoveringRules`). Claude's `Bash` deny thus joins the `rm -rf *` of a Codex rule, and Claude counts as denying it. Without that, Claude's cell would say "no rule" for something it denies. This was found while testing the page (version 4).
+  - A comparison is kept if the agents don't all decide the same way (`differs`), or if any agent denies or asks. A rule every agent denies alike still stands out. One that every agent allows alike doesn't.
+  - "The repository's agents" (`RepoPermissions::agents`) are the agents a record applies to, limited to those the repository has files of their own for (`configured`, from `written_for`, passed by the handler).
+    - Without that limit, a Claude-only repository showed three agents: Claude's settings hooks and `.claude/agents` are also read by Copilot and Cursor (n8n, December 2026). The page's agent chips use the same rule, so the tab and the summary agree.
+    - Agents that only read a shared file (AGENTS.md, `.agents/skills`, `.mcp.json`) aren't counted either. A shared skill whose `allowed-tools` only Copilot applies is then left out of a repository without Copilot files, as in PostHog.
+    - If no configured agent has a record (for example, Cursor files with no rules next to a `.mcp.json`), every agent a record applies to is kept, so the records still show.
+    - Conflicts and file differences are limited to these agents too.
+    - With one agent nothing differs, but what it denies or asks is still listed.
+  - Version 3 had `differences` instead: only the groups that differ, without covering rules. The page then had to rebuild the groups that every agent denies alike, using exact matching only.
   - Each agent gets its strictest decision in the group, or `none`.
   - Groups are by exact value, so `.env` and `.env*` are different rows. File rules with different actions share a row, so Claude's `Read(./.env)` and Cursor's `.cursorignore` `.env` meet.
 - **File differences** (`findFileDifferences`): a subagent, skill or command file that gives its agents different rules, such as a `.claude/agents` file whose `tools` apply to Claude and Copilot while Cursor gets every tool. Agents are grouped by the exact rules they get from the file.

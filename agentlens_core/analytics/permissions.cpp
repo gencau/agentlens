@@ -451,7 +451,7 @@ static void applyRespectGeminiIgnore(RepoPermissions& combined)
     }
 }
 
-RepoPermissions combinePermissions(const std::vector<FilePermissions>& files)
+RepoPermissions combinePermissions(const std::vector<FilePermissions>& files, Agents configured)
 {
     RepoPermissions combined;
     for (const FilePermissions& file : files)
@@ -465,7 +465,7 @@ RepoPermissions combinePermissions(const std::vector<FilePermissions>& files)
     applyRespectGeminiIgnore(combined);
     for (PermissionRule& rule : combined.rules)
         rule.subject = ruleSubject(rule);
-    compareRules(combined);
+    compareRules(combined, configured);
     return combined;
 }
 
@@ -574,16 +574,17 @@ void to_json(json& j, const PermissionConflict& conflict)
     };
 }
 
-void to_json(json& j, const AgentDifference& difference)
+void to_json(json& j, const SubjectComparison& comparison)
 {
     j = json{
-        {"target", toString(difference.target)},
-        {"subject", difference.subject},
-        {"denied", agentList(difference.denied)},
-        {"asked", agentList(difference.asked)},
-        {"allowed", agentList(difference.allowed)},
-        {"none", agentList(difference.none)},
-        {"rules", difference.rules}
+        {"target", toString(comparison.target)},
+        {"subject", comparison.subject},
+        {"denied", agentList(comparison.denied)},
+        {"asked", agentList(comparison.asked)},
+        {"allowed", agentList(comparison.allowed)},
+        {"none", agentList(comparison.none)},
+        {"differs", comparison.differs},
+        {"rules", comparison.rules}
     };
 }
 
@@ -613,7 +614,7 @@ void to_json(json& j, const RepoPermissions& permissions)
         {"agents", agentList(permissions.agents)},
         {"conflicts", permissions.conflicts},
         {"conflicts_cut", permissions.conflictsCut},
-        {"differences", permissions.differences},
+        {"comparisons", permissions.comparisons},
         {"file_differences", permissions.fileDifferences}
     };
 }
