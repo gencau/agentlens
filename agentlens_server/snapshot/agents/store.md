@@ -43,6 +43,7 @@ The default root is `/tmp/agentlens`; tests pass a temp folder to the constructo
 
 ### Reuse of earlier histories (`loadLatestWithCommits`)
 
+- `latestShaWithFile` selects the newest candidate containing a requested file. The most recent snapshot with `commits.json` may have never run code evolution, so that handler searches for `code-folders.json` independently. The caller still needs to verify ancestry.
 - Returns the snapshot of the repo with the newest committer date among those that have `commits.json`, excluding `exceptSha`. A new snapshot starts from its histories instead of fetching every file's history again (`reuseEarlierHistories` in `handlers/commits_handler.cpp`, which uses `getChangedFiles` to decide which ones are still valid).
 - It walks the repo folder and only reads `configs.json` to compare dates; the commits of the winner are loaded at the end. Folders without `commits.json` are skipped, which also skips `blobs/` and `commit-files/`.
 

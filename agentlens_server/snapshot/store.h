@@ -50,6 +50,10 @@ public:
     // commit histories, leaving out exceptSha. nullopt if there is none.
     std::optional<RepoSnapshot> loadLatestWithCommits(const std::string& name, const std::string& exceptSha);
 
+    // Newest snapshot by commit date containing filename, or an empty string.
+    std::string latestShaWithFile(const std::string& name, const std::string& exceptSha,
+                                  const std::filesystem::path& filename);
+
     // The files a commit changed, by its sha: <root>/<name>/commit-files/<sha>.json. Shared
     // by every snapshot of the repo. The JSON is an object.
     std::error_code saveCommitFiles(const std::string& name, const std::string& sha, const nlohmann::json& j);

@@ -25,7 +25,7 @@ Each handler's limits per request are in its own module; a later request continu
 
 From `snapshot/store.h` (root is the store's folder, `<name>` is `owner/repo`):
 
-- `<root>/<name>/<sha>/`: the snapshot of one commit (config files, commit histories) plus per-commit results `code.json`, `refs.json`, `topics.json`, `permissions.json` (`saveJson`/`loadJson`), and `code-folders.json` while code evolution is unfinished: `{"version", "folders": {"<folder>": {"since", "commits", "touched_others": [sha, ...]}}}`.
+- `<root>/<name>/<sha>/`: the snapshot of one commit (config files, commit histories) plus per-commit results `code.json`, `refs.json`, `topics.json`, `permissions.json` (`saveJson`/`loadJson`), and `code-folders.json` for reusable folder histories and query answers. The optional `scopes` object allows repeat requests at the same commit to skip the tree scan. Folder histories remain useful across snapshots even after `code.json` is saved.
 - `<root>/<name>/blobs/<blobSha>`: file texts, shared by every snapshot of the repo.
 - `<root>/<name>/commit-files/<sha>.json`: `{"files": [{"filename", "status", "previous_filename"}]}` per commit, shared by every snapshot.
 - `<root>/<name>/path-history.json`: repo-wide, `{"sha": <commit the answers hold at>, "paths": {"<path>": {"sha", "date"} or null}}`.

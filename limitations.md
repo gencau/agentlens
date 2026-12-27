@@ -24,6 +24,7 @@ The values in the last section are the current constants in the code. Change the
 
 ## Commit histories
 
+- **Batching requires a GitHub token.** When multiple configuration files need histories, AgentLens can query up to 15 paths at once with GraphQL. It uses REST for histories longer than 100 commits, missing or unusable answers, a single pending file, or runs without a token.
 - **At most 500 commits per file** (5 pages of 100). Older commits of a busy file are not fetched; the file is marked as cut off. Fetching again for the same commit gives the same cut.
 - **No rename tracking.** A file's history starts at its current path. Commits made under an earlier name are not included, and deleted files are not seen at all.
 - **Committer dates.** Dates are when a commit was committed, not authored. A rebased commit carries the date of the rebase.
@@ -40,7 +41,9 @@ How much code changed in the folder a configuration file applies to, after that 
 - **Folders with only docs and configuration** are left out. Deciding this needs the full file tree; if it was cut, every file is kept.
 - **Counts are commits, not size.** A one-line fix and a rewrite each count as one commit.
 - **Same-second commits.** A commit made in the same second as the configuration change is treated as part of it and not counted.
-- **Per request:** at most 200 commits have their file lists fetched. When more are needed, the result is incomplete and a reload continues where it stopped. Commits whose file lists are not needed (most of them) are counted without fetching. Then the number of distinct source files is unknown and shown as such.
+- **Reuse across commits.** Code co-evolution checks for unchanged folders when at least three non-root folders have cached histories. It checks up to one page of 100 recent commits, stopping at two fewer commits than candidate folders to keep the check economical. A merge, a larger gap or a possibly incomplete list of changed files means fresh folder histories are needed. The root history is always refreshed for a new snapshot.
+- **Per request:** at most 200 commits have their file lists fetched. This includes any file lists fetched to check earlier folder histories. The page shows partial results and automatically requests another batch while it makes progress. Stop keeps saved work. Closing Maintenance or leaving the page stops the scan. Commits whose file lists are not needed (most of them) are counted without fetching. Then the number of distinct source files is unknown and shown as such.
+- **GitHub quota.** Code co-evolution pauses at 500 remaining REST requests to leave room for other analyses. The estimate uses GitHub response headers and cannot account for other clients in real time. With an hourly allowance of 500 or less, including anonymous access, only cached work is reliably available for this analysis. After a rate limit, Resume becomes available at the reported reset or retry time. A secondary limit with no wait time pauses requests for at least one minute.
 - **Parallel requests.** Commit file lists are fetched 3 at a time, although GitHub advises sending requests one at a time. If GitHub's secondary rate limit is hit, the request stops and keeps what it has, and the other tabs may also be refused for a minute or more.
 - **Busy folders.** A folder's commits are also capped at 500. If they don't reach back to the configuration file's last change, only the newest are counted.
 - **Large commits.** GitHub lists at most 300 files for one commit, so source files beyond that are not seen.
@@ -139,6 +142,7 @@ What configuration files allow, ask about or deny, compared across agents (Analy
 | Repositories per owner | 300 (3 × 100) | `MAX_REPO_PAGES`, `github/request.cpp` |
 | Changed files in a comparison | 300 (GitHub's limit) | `MAX_COMPARE_FILES`, `github/request.cpp` |
 | Paths per GraphQL history query | 15 | `PATHS_PER_QUERY`, `github/request.cpp` |
+| REST requests reserved for other analyses | 500 | `REST_RESERVE`, `github/rate_limit.h` |
 | Commit file lists per code evolution request | 200 | `MAX_COMMIT_DETAILS`, `handlers/code_evolution_handler.cpp` |
 | Non-source files per folder for the GraphQL shortcut | 300 | `MAX_NON_SOURCE_PATHS`, `handlers/code_evolution_handler.cpp` |
 | Source files a rule's globs match for the GraphQL query | 300 | `MAX_GLOB_PATHS`, `handlers/code_evolution_handler.cpp` |

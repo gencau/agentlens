@@ -1,18 +1,37 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
 #include <tuple>
 #include <vector>
 #include "commit.h"
+#include "rate_limit.h"
 #include "nlohmann/json.hpp"
+
+// Apply the REST reserve and disconnect check to calls on this thread until the scope ends.
+class BackgroundGitHubRequests
+{
+public:
+    explicit BackgroundGitHubRequests(const std::function<bool()>& disconnected);
+    ~BackgroundGitHubRequests();
+    BackgroundGitHubRequests(const BackgroundGitHubRequests&) = delete;
+    BackgroundGitHubRequests& operator=(const BackgroundGitHubRequests&) = delete;
+
+private:
+    std::function<bool()> m_disconnected;
+    const std::function<bool()>* m_previous;
+};
+
+extern GitHubRateLimit& gitHubRateLimit();
 
 struct GitHubResponse
 {
     int responseStatus = 200;
     std::string error = "";
     nlohmann::json body;
+    bool blockedLocally = false;
 
     bool ok() const { return responseStatus == 200; }
 
@@ -52,15 +71,6 @@ extern GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& re
 extern GitHubResponse fetchGitHubTree(std::string_view repo_string, std::string_view treeSha, bool recursive);
 extern std::tuple<GitHubResponse, std::optional<GitHubRepos>> getReposForOwner(const std::string& owner);
 extern GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata);
-// One file in a commit: its path, how it changed ("added", "modified", "removed",
-// "renamed", ...), and for a rename, the path it had before.
-struct FileChange
-{
-    std::string filename;
-    std::string status;
-    std::string previousFilename;
-};
-
 // The text of a blob (a file's content in git), by its sha.
 extern std::tuple<GitHubResponse, std::string> getBlobText(const std::string& repo_string,
                                                           const std::string& blobSha);
@@ -68,13 +78,19 @@ extern std::tuple<GitHubResponse, std::string> getSymlinkTarget(const std::strin
                                                                const std::string& blobSha);
 extern std::tuple<GitHubResponse,FileCommits> getGitHubCommits(const std::string& repo_string, const std::string& sha,
                                                                const std::string& path);
+// Add complete single-page histories from GraphQL and return the number added.
+extern size_t getConfigHistories(const std::string& repo_string, const std::string& sha,
+                                 const std::vector<std::string>& paths, CommitCollection& commits);
+// Recent commits back to base, including bots. Empty if a single page cannot prove a linear history.
+extern std::vector<std::string> getRecentCommitRange(const std::string& repo, const std::string& head,
+                                                      const std::string& base, size_t limit);
 // The commits that changed anything under folder ("" for the whole repo) after since
 // (ISO 8601), bot commits left out.
 extern std::tuple<GitHubResponse,FileCommits> getFolderCommitsSince(const std::string& repo_string,
                                                                     const std::string& sha,
                                                                     const std::string& folder,
                                                                     const std::string& since);
-// The files one commit changed (GitHub lists at most 300).
+// The files one commit changed.
 extern std::tuple<GitHubResponse, std::vector<FileChange>> getCommitFiles(const std::string& repo_string,
                                                                          const std::string& sha);
 // The paths that differ between base and head (renamed files under both names). nullopt

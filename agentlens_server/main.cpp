@@ -116,7 +116,7 @@ int main()
 
                 // The commit the page analyzed; checked by the handler.
                 std::string sha = req.has_param("sha") ? req.get_param_value("sha") : "";
-                send(res, handleCodeEvolution(repoName, sha));
+                send(res, handleCodeEvolution(repoName, sha, req.is_connection_closed));
             });
 
     svr.Get("/api/references",

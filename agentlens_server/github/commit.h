@@ -3,9 +3,26 @@
 #include <nlohmann/json.hpp>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
+
+// One file in a commit: its path, how it changed ("added", "modified", "removed",
+// "renamed", ...), and for a rename, the path it had before.
+struct FileChange
+{
+    std::string filename;
+    std::string status;
+    std::string previousFilename;
+};
+
+// A commit with this many files may have more on another page.
+constexpr size_t MAX_COMMIT_FILES = 300;
+
+// Folders affected by a range of commits, including both sides of renames.
+// nullopt if any commit's file list could be incomplete.
+extern std::optional<std::set<std::string>> changedFolders(const std::vector<std::vector<FileChange>>& changes);
 
 struct GitHubCommit
 {
@@ -34,6 +51,8 @@ struct FileCommits
 
     bool isComplete() const { return status == FetchStatus::Complete; }
 
+    // One complete GraphQL history. Return nullopt for a partial or malformed page.
+    static std::optional<FileCommits> fromGraphQL(const nlohmann::json& history);
     static std::optional<FileCommits> from_json(const nlohmann::json& j);
 };
 
@@ -65,6 +84,10 @@ extern bool isBotCommit(const nlohmann::json& entry);
 // Reads the commits from a GitHub /commits reply, skipping malformed entries,
 // and bot commits too when skipBots is true.
 extern std::vector<GitHubCommit> parseGitHubCommits(const nlohmann::json& body, bool skipBots = false);
+
+// The chain from head down to (excluding) base, or empty if missing, broken or merged.
+extern std::vector<std::string> linearCommitRange(const nlohmann::json& page, const std::string& head,
+                                                  const std::string& base);
 
 extern void to_json(nlohmann::json& j, const GitHubCommit& commit);
 extern void to_json(nlohmann::json& j, const FileCommits& fileCommits);

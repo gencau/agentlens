@@ -1,6 +1,6 @@
 # commit (commit.h, commit.cpp)
 
-Types for the commit history of agent config files: one `GitHubCommit` (sha + committer date), the history of one file (`FileCommits`), and the histories of all config files of a snapshot (`CommitCollection`). It reads entries of GitHub's `/commits` reply and reads/writes the `commits.json` format the snapshot store keeps. The fetching itself happens in `request.cpp` (`fetchCommits`), and `updateCommits` (`handlers/commits_handler.cpp`) decides which files to fetch.
+Types for the commit history of agent config files: one `GitHubCommit` (sha + committer date), the history of one file (`FileCommits`), and the histories of all config files of a snapshot (`CommitCollection`). It reads GitHub's REST and GraphQL replies and reads/writes the `commits.json` format the snapshot store keeps. The fetching itself happens in `request.cpp` (`getConfigHistories` and `fetchCommits`), and `updateCommits` (`handlers/commits_handler.cpp`) decides which files to fetch.
 
 ## Design
 
@@ -19,6 +19,8 @@ Types for the commit history of agent config files: one `GitHubCommit` (sha + co
   - an account login ending in `[bot]` (e.g. `dependabot[bot]`);
   - the git author name (`"commit": {"author": {"name": ...}}`) ending in `[bot]`. This one covers commits GitHub couldn't match to an account, where `"author"` is `null`.
   It is used by `parseGitHubCommits(..., skipBots=true)`, e.g. for `getFolderCommitsSince`, so Dependabot/Renovate/GitHub Actions commits don't count as human activity.
+- `linearCommitRange` follows the parent SHA at every step, including bots. A merge, skipped parent or missing base leaves the range unverified. `changedFolders` includes the root, both names of a renamed file and each containing folder. Every commit matters because a later revert can hide an earlier change. At the 300-file boundary the list might be incomplete, so no folder is presumed unchanged.
+- `FileCommits::fromGraphQL` accepts a history only when every node has a usable SHA and committer date and `hasNextPage` is explicitly false. A missing node or an ambiguous end of history could otherwise leave a gap permanently cached as complete. An empty array with a confirmed end is a valid history.
 - `parseGitHubCommits` skips malformed entries instead of failing the whole page.
 - `CommitCollection::setFileCommits` takes `FileCommits` by value and moves it into the map. A caller that passes `std::move(x)` gets a move all the way; a caller that passes a named value gets one copy (into the parameter). This is the usual C++ "take by value, then move" idiom.
 

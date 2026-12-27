@@ -4,6 +4,7 @@ Starts the HTTPS server on localhost:8080: the `/api/...` routes, which hand the
 
 ## Design
 
+- Code co-evolution passes the connection check down to GitHub calls, including the commit-file workers. The request stays alive until those workers have joined.
 - Analyze and Permission history pass the connection check to the directory walk. When the browser cancels a scan or switches earlier commits, the worker can stop between GitHub calls. The request stays alive for the duration of that walk.
 
 - **Web files are sent with `Cache-Control: no-cache`.** Without it, httplib sends only `ETag` and `Last-Modified`, and the browser may keep using its copy of a file for a while without asking. After a change, that mixed a new `scripts.js` with an old `style.css`: the waiting animation showed as large black shapes, because the new SVG had none of its styles. `no-cache` doesn't stop caching. The browser keeps its copy but asks first, and httplib answers `304 Not Modified` with no body when the file hasn't changed, so the check is cheap.

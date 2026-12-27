@@ -1,6 +1,7 @@
 #include "commit.h"
-#include "request.h"
+#include <filesystem>
 #include "../../utils/string_utils.h"
+#include "../../utils/time_utils.h"
 
 using namespace std;
 
@@ -80,6 +81,86 @@ std::vector<GitHubCommit> parseGitHubCommits(const nlohmann::json& body, bool sk
             commits.push_back(*commit);
     }
     return commits;
+}
+
+// Include the path itself for a file replacing a directory or vice versa.
+static void addPathAndParents(std::set<std::string>& paths, std::filesystem::path path)
+{
+    while (path.has_relative_path())
+    {
+        paths.insert(path.string());
+        path = path.parent_path();
+    }
+}
+
+std::optional<std::set<std::string>> changedFolders(const std::vector<std::vector<FileChange>>& changes)
+{
+    std::set<std::string> paths = {""};
+    for (const auto& files : changes)
+    {
+        if (files.size() >= MAX_COMMIT_FILES)
+            return std::nullopt;
+        for (const FileChange& file : files)
+        {
+            if (file.filename.empty() || file.status.empty() ||
+                (file.status == "renamed" && file.previousFilename.empty()))
+                return std::nullopt;
+            addPathAndParents(paths, file.filename);
+            addPathAndParents(paths, file.previousFilename);
+        }
+    }
+    return paths;
+}
+
+static bool validCommitSha(const std::string& sha)
+{
+    return sha.size() == 40 && sha.find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
+std::vector<std::string> linearCommitRange(const nlohmann::json& page, const std::string& head,
+                                           const std::string& base)
+{
+    if (!page.is_array() || head == base || !validCommitSha(base))
+        return {};
+
+    std::vector<std::string> commits;
+    std::string expected = head;
+    for (const auto& entry : page)
+    {
+        if (!validCommitSha(expected) || !entry.contains("sha") || entry["sha"] != expected ||
+            !entry.contains("parents") || !entry["parents"].is_array() || entry["parents"].size() != 1)
+            return {};
+        const auto& parent = entry["parents"][0];
+        if (!parent.contains("sha") || !parent["sha"].is_string())
+            return {};
+        commits.push_back(expected);
+        expected = parent["sha"].get<std::string>();
+        if (expected == base)
+            return commits;
+    }
+    return {};
+}
+
+std::optional<FileCommits> FileCommits::fromGraphQL(const nlohmann::json& history)
+{
+    if (!history.contains("nodes") || !history["nodes"].is_array() ||
+        !history.contains("pageInfo") || !history["pageInfo"].contains("hasNextPage") ||
+        history["pageInfo"]["hasNextPage"] != false)
+        return std::nullopt;
+
+    FileCommits result;
+    for (const auto& node : history["nodes"])
+    {
+        if (!node.contains("oid") || !node["oid"].is_string() ||
+            !node.contains("committedDate") || !node["committedDate"].is_string())
+            return std::nullopt;
+        GitHubCommit commit{node["oid"].get<std::string>(), node["committedDate"].get<std::string>()};
+        if (!validCommitSha(commit.sha) || !fromIsoUtc(commit.date))
+            return std::nullopt;
+        result.commits.push_back(std::move(commit));
+    }
+    result.status = FetchStatus::Complete;
+    return result;
 }
 
 bool CommitCollection::isComplete() const

@@ -5,6 +5,8 @@
 #include "../snapshot/store.h"
 #include "../logging/logging.h"
 
+#include <chrono>
+
 using nlohmann::json;
 
 namespace
@@ -93,10 +95,19 @@ std::optional<ApiResponse> updateCommits(const std::string& repoName, const GitH
     else
         reused = reuseEarlierHistories(repoName, repoSnap, commits);
 
-    bool fetchedAny = false;
+    std::vector<std::string> pending;
     for (const auto& file : repoSnap.getConfigFiles().getConfigs())
     {
-        std::string path = file.getPath().string();
+        const std::string path = file.getPath().string();
+        if (commits.needsFetching(path))
+            pending.push_back(path);
+    }
+
+    const auto started = std::chrono::steady_clock::now();
+    const size_t batched = getConfigHistories(repoName, metadata.commitSha, pending, commits);
+    size_t rest = 0;
+    for (const std::string& path : pending)
+    {
         if (!commits.needsFetching(path))
             continue;
 
@@ -105,7 +116,7 @@ std::optional<ApiResponse> updateCommits(const std::string& repoName, const GitH
         {
             // set commits for this file, then continue
             commits.setFileCommits(path, std::move(fileCommits));
-            fetchedAny = true;
+            ++rest;
             continue;
         }
 
@@ -128,8 +139,15 @@ std::optional<ApiResponse> updateCommits(const std::string& repoName, const GitH
         break;
     }
 
-    // Saved only if something was fetched or reused. Saving moves the commits, so it gets a copy.
-    if (fetchedAny || reused)
+    if (!pending.empty())
+    {
+        const auto elapsed = std::chrono::steady_clock::now() - started;
+        const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+        logLine("config histories of " + repoName + ": " + std::to_string(pending.size()) +
+                " needed, " + std::to_string(batched) + " from GraphQL, " + std::to_string(rest) +
+                " from REST, total " + std::to_string(milliseconds) + " ms");
+    }
+    if (batched || rest || reused)
         saveCommitsSnapshot(repoName, metadata, commits);
     return std::nullopt;
 }
@@ -153,9 +171,12 @@ std::optional<std::vector<FileChange>> loadCachedCommitFiles(const std::string& 
     std::vector<FileChange> files;
     for (const json& entry : (*cached)["files"])
     {
-        if (entry.is_object())
-            files.push_back(FileChange{entry.value("filename", ""), entry.value("status", ""),
-                                       entry.value("previous_filename", "")});
+        if (!entry.is_object() || !entry.contains("filename") || !entry["filename"].is_string() ||
+            (entry.contains("status") && !entry["status"].is_string()) ||
+            (entry.contains("previous_filename") && !entry["previous_filename"].is_string()))
+            return std::nullopt;
+        files.push_back(FileChange{entry.value("filename", ""), entry.value("status", ""),
+                                   entry.value("previous_filename", "")});
     }
     return files;
 }
@@ -163,13 +184,14 @@ std::optional<std::vector<FileChange>> loadCachedCommitFiles(const std::string& 
 std::tuple<GitHubResponse, std::vector<FileChange>> getCommitFilesCached(const std::string& repoName,
                                                                         const std::string& sha,
                                                                         JsonSnapshotStore& store,
-                                                                        int& requests)
+                                                                        int& requests, bool* cacheFailed)
 {
     if (auto cached = loadCachedCommitFiles(repoName, sha, store))
         return {GitHubResponse{}, *cached};
 
-    ++requests;
     auto [response, fetched] = getCommitFiles(repoName, sha);
+    if (!response.blockedLocally)
+        ++requests;
     if (!response.ok())
         return {response, fetched};
 
@@ -180,7 +202,11 @@ std::tuple<GitHubResponse, std::vector<FileChange>> getCommitFilesCached(const s
                                    {"previous_filename", change.previousFilename}});
     }
     if (const std::error_code ec = store.saveCommitFiles(repoName, sha, toSave))
+    {
+        if (cacheFailed)
+            *cacheFailed = true;
         logLine("could not save the files of commit " + sha + " of " + repoName + ": " + ec.message());
+    }
     return {response, fetched};
 }
 

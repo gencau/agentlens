@@ -127,6 +127,7 @@ form.addEventListener("submit", async (event) => {
     input.removeAttribute("list");
 
     backgroundScan?.abort();
+    codeEvolution.scan?.abort();
     historyScan?.abort();
     button.disabled = true;
     results.replaceChildren(waiting("Analyzing " + repo + "… A large repository can take a while the first time.", false));
@@ -315,7 +316,9 @@ function repoQuery(repo) {
 }
 
 function showResults(data, refresh = false) {
-    analyzed = { repo: data.repository || "", sha: typeof data.sha === "string" ? data.sha : "" };
+    codeEvolution.scan?.abort();
+    analyzed = { repo: data.repository || "", sha: typeof data.sha === "string" ? data.sha : "",
+                 partial: data.complete === false };
     const files = data.files || [];
     const groups = groupByType(files);
     const analytics = isObject(data.analytics) ? data.analytics : {};
@@ -677,13 +680,17 @@ function setMaintenanceOpen(open, repo) {
     if (card) card.hidden = !open;
     if (toggle) toggle.setAttribute("aria-expanded", String(open));
     if (open) loadMaintenance(repo);
-    else historyScan?.abort();
+    else {
+        historyScan?.abort();
+        codeEvolution.scan?.abort();
+    }
 }
 
 async function loadMaintenance(repo) {
     const body = document.getElementById("maintenance-body");
     if (!body) return;
     historyScan?.abort();
+    codeEvolution.scan?.abort();
     const request = ++maintenanceRequest;
     body.replaceChildren(waiting("Loading commits for " + repo + "…", true));
 
@@ -973,34 +980,122 @@ function historyRow(repo, data, change) {
 // rules are), shown in a list that opens.
 // Fetched the first time the tab shows, each time the card opens (the server caches it).
 
-const codeEvolution = { box: null, repo: "", loaded: false, request: 0 };
+// Unfinished work includes progress { sha, remaining, more, rest_remaining?, message?, retry_at? }.
+// A final result can still have complete=false when a history was cut off.
+const codeEvolution = { box: null, repo: "", loaded: false, scan: null };
 
 function codeEvolutionBox(repo) {
+    codeEvolution.scan?.abort();
     const box = document.createElement("div");
     box.className = "code-evolution";
-    Object.assign(codeEvolution, { box, repo, loaded: false });
-    codeEvolution.request++;   // a reply for an earlier box is ignored
+    Object.assign(codeEvolution, { box, repo, loaded: false, scan: null });
     return box;
+}
+
+// Only continue when the server has saved progress and there are fewer commits left.
+async function fetchCodeEvolution(query, sha, signal, update) {
+    const url = "/api/codeevolution?" + query;
+    let previous = Infinity;
+    while (!signal.aborted) {
+        const data = await getJson(url, signal);
+        if (signal.aborted) return;
+        const progress = data.progress;
+        if (progress && (!sha || progress.sha !== sha)) {
+            throw new Error("The server returned a different commit.");
+        }
+        if (!progress || progress.more !== true || progress.message || progress.retry_at) return data;
+        if (!Number.isSafeInteger(progress.remaining) || progress.remaining <= 0 || progress.remaining >= previous) {
+            throw new Error("The commit scan stopped making progress.");
+        }
+        previous = progress.remaining;
+        update(data);
+    }
+}
+
+function evolutionProgress(progress) {
+    const parts = [];
+    if (progress.remaining > 0) parts.push(plural(progress.remaining, "commit") + " left to check.");
+    if (Number.isSafeInteger(progress.rest_remaining)) {
+        parts.push(NUMBER.format(progress.rest_remaining) + " GitHub REST requests remaining.");
+    }
+    return parts.join(" ");
 }
 
 async function loadCodeEvolution() {
     const { box, repo } = codeEvolution;
     if (!box || !repo || codeEvolution.loaded) return;
-    codeEvolution.loaded = true;
-    const request = codeEvolution.request;
-    box.replaceChildren(waiting("Looking at the code changes in " + repo + "… The first time can take a while.", true));
-
-    let content;
-    try {
-        const data = await getJson("/api/codeevolution?" + repoQuery(repo));
-        content = codeEvolutionContent(Array.isArray(data.files) ? data.files : [],
-                                       Array.isArray(data.no_source) ? data.no_source : [],
-                                       Array.isArray(data.not_compared) ? data.not_compared : []);
-    } catch (err) {
-        codeEvolution.loaded = false;   // try again next time the tab shows
-        content = [element("p", err.message, "analytics-note error")];
+    if (analyzed.partial) {
+        box.replaceChildren(note("Code co-evolution will start when the repository scan finishes."));
+        return;
     }
-    if (request === codeEvolution.request) box.replaceChildren(...content);
+    codeEvolution.loaded = true;
+    const scan = new AbortController();
+    codeEvolution.scan = scan;
+    const notice = element("div", "", "notice");
+    const status = element("span", "Checking code changes in " + repo + "…");
+    status.setAttribute("role", "status");
+    const elapsed = element("span", "");
+    elapsed.setAttribute("aria-hidden", "true");
+    const started = Date.now();
+    const timer = setInterval(() => {
+        elapsed.textContent = " " + Math.floor((Date.now() - started) / 1000) + "s";
+    }, 1000);
+    const stop = element("button", "Stop", "text-button");
+    stop.type = "button";
+    stop.addEventListener("click", () => scan.abort());
+    const row = element("div", "", "waiting small");
+    const controls = element("p", "", "waiting-text");
+    controls.append(status, elapsed, " · ", stop);
+    row.append(waitingAgent(), controls);
+    notice.appendChild(row);
+    if (box.firstChild?.classList.contains("notice")) box.firstChild.remove();
+    box.prepend(notice);
+
+    function render(data) {
+        const content = codeEvolutionContent(Array.isArray(data.files) ? data.files : [],
+                                             Array.isArray(data.no_source) ? data.no_source : [],
+                                             Array.isArray(data.not_compared) ? data.not_compared : []);
+        while (notice.nextSibling) notice.nextSibling.remove();
+        box.append(...content);
+    }
+
+    let message = "";
+    let retryAt = 0;
+    try {
+        const data = await fetchCodeEvolution(repoQuery(repo), analyzed.sha, scan.signal, (partial) => {
+            render(partial);
+            status.textContent = "Checking commits in the background. " + evolutionProgress(partial.progress);
+        });
+        if (data && !scan.signal.aborted) {
+            render(data);
+            if (!data.progress) {
+                notice.remove();
+                return;
+            }
+            message = (data.progress.message || "Analysis paused.") + " " + evolutionProgress(data.progress);
+            retryAt = data.progress.retry_at || 0;
+        }
+    } catch (err) {
+        message = err.message;
+    } finally {
+        clearInterval(timer);
+    }
+    if (codeEvolution.scan !== scan || !box.isConnected) return;
+    status.textContent = scan.signal.aborted ? "Commit scan stopped." : message;
+    const resume = element("button", "Resume", "text-button");
+    resume.type = "button";
+    resume.addEventListener("click", () => {
+        codeEvolution.loaded = false;
+        loadCodeEvolution();
+    });
+    const wait = retryAt * 1000 - Date.now();
+    if (wait > 0) {
+        status.textContent += " Resume after " + new Date(retryAt * 1000).toLocaleTimeString() + ".";
+        resume.disabled = true;
+        const cooldown = setTimeout(() => { resume.disabled = false; }, wait + 1000);
+        scan.signal.addEventListener("abort", () => clearTimeout(cooldown), { once: true });
+    }
+    notice.replaceChildren(status, " ", resume);
 }
 
 // An explanation, then one block per scope that config files apply to (a folder, or a rule's
@@ -1141,8 +1236,7 @@ function codeFolderBlock(group) {
         block.appendChild(note("Too many changes since the edit: " +
                                "only the most recent were counted."));
     } else if (newest.complete === false) {
-        block.appendChild(note("Not every commit could be checked yet, so there may be more code changes. " +
-                               "Reload to fetch more."));
+        block.appendChild(note("Some commits are still unchecked, so there may be more code changes."));
     }
 
     block.appendChild(codeFileList(files));

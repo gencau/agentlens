@@ -33,11 +33,65 @@ constexpr size_t MAX_COMPARE_FILES = 300;
 // How many paths one GraphQL history query asks about.
 constexpr size_t PATHS_PER_QUERY = 15;
 
+// Pointer to fct that checks if browser has disconnected
+static thread_local const std::function<bool()>* backgroundCheck = nullptr;
+// Reason why the latest request was not executed
+static thread_local GitHubPause blocked;
+
+// Static: shared by all threads (all share the same quota)
+GitHubRateLimit& gitHubRateLimit()
+{
+    static GitHubRateLimit limits;
+    return limits;
+}
+
+BackgroundGitHubRequests::BackgroundGitHubRequests(const std::function<bool()>& disconnected)
+    : m_disconnected(disconnected), m_previous(backgroundCheck)
+{
+    backgroundCheck = &m_disconnected;
+}
+
+BackgroundGitHubRequests::~BackgroundGitHubRequests()
+{
+    backgroundCheck = m_previous;
+}
+
+static bool canRequest(bool graphql)
+{
+    // If browser has disconnected, stop here
+    if (backgroundCheck && *backgroundCheck && (*backgroundCheck)())
+    {
+        blocked = {"Analysis stopped.", 0};
+        return false;
+    }
+    // Check quota
+    blocked = gitHubRateLimit().tryStartRequest(graphql, backgroundCheck != nullptr, std::time(nullptr));
+    return blocked.message.empty();
+}
+
+static void recordLimits(const Result& res, bool graphql)
+{
+    if (!res)
+        return;
+    const bool secondary = (res->status == 403 || graphql) &&
+                           res->body.find("secondary rate limit") != std::string::npos;
+    gitHubRateLimit().observe(graphql, res->status, res->get_header_value("x-ratelimit-remaining"),
+                             res->get_header_value("x-ratelimit-reset"), res->get_header_value("retry-after"),
+                             res->get_header_value("x-ratelimit-limit"), secondary, std::time(nullptr));
+}
+
 // Checks the request worked and GitHub answered 200. Fills in the status and error.
 static bool isStatusOk(const Result& res, GitHubResponse& response)
 {
     if (!res)
     {
+        // request was blocked by AgentLens
+        if (!blocked.message.empty())
+        {
+            response = GitHubResponse::failure(429, blocked.message);
+            response.blockedLocally = true;
+            return false;
+        }
         response.error = "GitHub request failed: " + httplib::to_string(res.error());
         response.responseStatus = 502;
         return false;
@@ -109,6 +163,24 @@ static Client& githubClient()
     return client;
 }
 
+// Replaces the previous REST client
+static Result githubGet(const std::string& path, const Params& params = {}, const Headers& headers = {})
+{
+    // Read the first REST headers before starting parallel requests in a new window.
+    static std::mutex firstRequest;
+    std::unique_lock<std::mutex> lock(firstRequest, std::defer_lock);
+    // Check if we can send the request
+    if (backgroundCheck && gitHubRateLimit().remaining(std::time(nullptr)) < 0)
+        lock.lock();
+    if (!canRequest(false))
+        return {};
+    // Send request
+    Result result = githubClient().Get(path, params, headers);
+    // Record quota
+    recordLimits(result, false);
+    return result;
+}
+
 // GitHub user/org names: letters, digits and single hyphens, max 39 characters.
 // Also keeps anything like "../" out of the URL path.
 static bool isValidOwnerName(const std::string& owner)
@@ -133,13 +205,12 @@ tuple<GitHubResponse, optional<GitHubRepos>> getReposForOwner(const std::string&
         return {GitHubResponse::failure(400, "Invalid owner name!"), std::nullopt};
     }
 
-    Client& client = githubClient();
     repos.m_complete = true;
 
     for (int page = 1; page <= MAX_REPO_PAGES; ++page)
     {
         // Most recently pushed first.
-        auto res = client.Get("/users/" + owner + "/repos?sort=pushed&per_page=" +
+        auto res = githubGet("/users/" + owner + "/repos?sort=pushed&per_page=" +
                               std::to_string(REPOS_PER_PAGE) + "&page=" + std::to_string(page));
 
         if (!isResponseValid(res, response))
@@ -181,9 +252,7 @@ tuple<GitHubResponse, optional<GitHubRepos>> getReposForOwner(const std::string&
 
 GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo)
 {
-    Client& client = githubClient();
-
-    auto res = client.Get("/repos/" + std::string(repo_string));
+    auto res = githubGet("/repos/" + std::string(repo_string));
     GitHubResponse response;
 
     bool valid = isResponseValid(res, response);
@@ -203,9 +272,7 @@ GitHubResponse getGitHubRepo(std::string_view repo_string, GitHubRepo& repo)
 
 GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defaultBranch, GitHubMetadata& metadata)
 {
-    Client& client = githubClient();
-
-    auto res = client.Get("/repos/" + std::string(repo_string) + "/branches/" + std::string(defaultBranch));
+    auto res = githubGet("/repos/" + std::string(repo_string) + "/branches/" + std::string(defaultBranch));
 
     GitHubResponse response;
     metadata.commitSha = "";
@@ -236,12 +303,11 @@ GitHubResponse getBranchHead(std::string_view repo_string, std::string_view defa
 // Gets a tree: every entry under it (recursive) or only its own entries.
 GitHubResponse fetchGitHubTree(std::string_view repo_string, std::string_view treeSha, bool recursive)
 {
-    Client& client = githubClient();
     std::string url = "/repos/" + std::string(repo_string) + "/git/trees/" + std::string(treeSha);
     if (recursive)
         url += "?recursive=1";
 
-    auto res = client.Get(url);
+    auto res = githubGet(url);
     GitHubResponse response;
     isResponseValid(res, response);
     return response;
@@ -251,10 +317,8 @@ GitHubResponse fetchGitHubTree(std::string_view repo_string, std::string_view tr
 std::tuple<GitHubResponse, std::string> getBlobText(const std::string& repo_string,
                                                    const std::string& blobSha)
 {
-    Client& client = githubClient();
-
     // Replaces the default Accept header for this request only.
-    auto res = client.Get("/repos/" + repo_string + "/git/blobs/" + blobSha,
+    auto res = githubGet("/repos/" + repo_string + "/git/blobs/" + blobSha, Params{},
                           Headers{{"Accept", "application/vnd.github.raw+json"}});
 
     GitHubResponse response;
@@ -276,8 +340,6 @@ static std::tuple<GitHubResponse,FileCommits> fetchCommits(const std::string& re
                                                            const std::string& path, const std::string& since,
                                                            bool skipBots)
 {
-    Client& client = githubClient();
-
     int page = 1;
 
     GitHubResponse response;
@@ -295,8 +357,7 @@ static std::tuple<GitHubResponse,FileCommits> fetchCommits(const std::string& re
             params.emplace("path", path);
         if (!since.empty())
             params.emplace("since", since);
-        auto res = client.Get("/repos/" + repo_string + "/commits", 
-                              params, Headers{});
+        auto res = githubGet("/repos/" + repo_string + "/commits", params);
 
         if (!isResponseValid(res, response))
         {
@@ -334,6 +395,19 @@ std::tuple<GitHubResponse,FileCommits> getGitHubCommits(const std::string& repo_
     return fetchCommits(repo_string, sha, path, "", /*skipBots=*/false);
 }
 
+// Retrieve recent commits and check relationships with latest commit recorded
+std::vector<std::string> getRecentCommitRange(const std::string& repo, const std::string& head,
+                                              const std::string& base, size_t limit)
+{
+    const size_t count = std::min<size_t>(limit, COMMITS_PER_PAGE);
+    Params params{{"sha", head}, {"per_page", std::to_string(count)}};
+    auto res = githubGet("/repos/" + repo + "/commits", params);
+    GitHubResponse response;
+    if (!isResponseValid(res, response) || response.body.size() > count)
+        return {};
+    return linearCommitRange(response.body, head, base);
+}
+
 std::tuple<GitHubResponse,FileCommits> getFolderCommitsSince(const std::string& repo_string,
                                                              const std::string& sha,
                                                              const std::string& folder,
@@ -347,9 +421,7 @@ std::tuple<GitHubResponse,FileCommits> getFolderCommitsSince(const std::string& 
 std::tuple<GitHubResponse, std::vector<FileChange>> getCommitFiles(const std::string& repo_string,
                                                                   const std::string& sha)
 {
-    Client& client = githubClient();
-
-    auto res = client.Get("/repos/" + repo_string + "/commits/" + sha);
+    auto res = githubGet("/repos/" + repo_string + "/commits/" + sha);
     GitHubResponse response;
     std::vector<FileChange> files;
     if (!isResponseValid(res, response))
@@ -361,7 +433,7 @@ std::tuple<GitHubResponse, std::vector<FileChange>> getCommitFiles(const std::st
     for (const auto& file : response.body["files"])
     {
         if (!file.contains("filename") || !file["filename"].is_string())
-            continue;
+            return {GitHubResponse::failure(502, "GitHub returned an invalid commit file"), {}};
         FileChange change;
         change.filename = file["filename"].get<std::string>();
         if (file.contains("status") && file["status"].is_string())
@@ -378,11 +450,9 @@ std::tuple<GitHubResponse, std::optional<std::set<std::string>>> getChangedFiles
                                                                                const std::string& base,
                                                                                const std::string& head)
 {
-    Client& client = githubClient();
-
     // per_page=1: one commit per page; the files of the whole comparison come with page 1.
     Params params{{"per_page", "1"}};
-    auto res = client.Get("/repos/" + repo_string + "/compare/" + base + "..." + head, params, Headers{});
+    auto res = githubGet("/repos/" + repo_string + "/compare/" + base + "..." + head, params);
 
     GitHubResponse response;
     if (!isResponseValid(res, response))
@@ -425,8 +495,14 @@ static GitHubResponse queryHistories(const std::string& owner, const std::string
     const std::string query = "query { repository(owner: " + json(owner).dump() + ", name: " + json(name).dump() +
                               ") { object(oid: " + json(sha).dump() + ") { ... on Commit {" + histories + " } } } }";
 
-    Client& client = githubClient();
-    auto res = client.Post("/graphql", json{{"query", query}}.dump(), "application/json");
+    if (!canRequest(true))
+    {
+        GitHubResponse response = GitHubResponse::failure(429, blocked.message);
+        response.blockedLocally = true;
+        return response;
+    }
+    auto res = githubClient().Post("/graphql", json{{"query", query}}.dump(), "application/json");
+    recordLimits(res, true);
 
     GitHubResponse response;
     if (!isResponseValid(res, response))
@@ -483,6 +559,31 @@ static GitHubResponse queryHistoriesInBatches(const std::string& repo_string, co
             return response;
     }
     return GitHubResponse{};
+}
+
+size_t getConfigHistories(const std::string& repo_string, const std::string& sha,
+                          const std::vector<std::string>& paths, CommitCollection& commits)
+{
+    // Is it worth it to batch requests?
+    if (!pToken || !*pToken || paths.size() < 2)
+        return 0;
+
+    std::map<std::string, json> answers;
+    queryHistoriesInBatches(repo_string, sha, paths, "first: " + std::to_string(COMMITS_PER_PATH),
+                            "nodes { oid committedDate } pageInfo { hasNextPage }", answers);
+
+    // Keep complete answers even if a later batch failed.
+    size_t added = 0;
+    for (const auto& [path, history] : answers)
+    {
+        auto file = FileCommits::fromGraphQL(history);
+        if (file)
+        {
+            commits.setFileCommits(path, std::move(*file));
+            ++added;
+        }
+    }
+    return added;
 }
 
 std::tuple<GitHubResponse, std::map<std::string, std::optional<GitHubCommit>>> getLastCommits(

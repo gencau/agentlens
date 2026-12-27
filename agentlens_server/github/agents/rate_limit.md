@@ -1,0 +1,9 @@
+# rate_limit (rate_limit.h, rate_limit.cpp)
+
+AgentLens uses a single GitHub account, so the server shares one quota estimate across threads. It is kept in memory. Each REST response can supply the remaining requests, limit and reset time. The frontend never needs credentials or a separate quota request.
+
+- `REST_RESERVE` leaves 500 REST requests for other analyses. Code co-evolution can use cached results at any quota. Its GitHub requests stop when the known remaining count reaches the reserve. A token with a total allowance of 500 or less cannot sustain this background work.
+- `tryStartRequest` checks and debits the estimate under one lock before a request goes out. With 501 remaining, only one worker can start. Responses can arrive out of order, so a higher count cannot restore requests already reserved in this window. A transport failure can cost an estimated request. Once the reset time passes, the next REST response supplies a new estimate.
+- This is a local estimate. Other processes may spend quota between responses. Missing or unreadable headers leave an unknown count unknown. A remaining count without a reset time is rechecked after a minute. A reset timestamp in the past cannot restore the previous window.
+- GraphQL has its own primary quota. Its responses never change the REST count. A zero balance blocks the affected API until its reset. A secondary throttle or `Retry-After` pauses requests across both APIs. Use the later applicable deadline when limits overlap. A 429 or a secondary limit without an explicit wait gets a 60-second pause. A plain permission-denied 403 does not trigger a cooldown.
+- The handler returns the pause deadline to the browser. No server thread sleeps waiting for quota. See [GitHub rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and [retry guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api).

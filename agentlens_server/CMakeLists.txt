@@ -8,6 +8,7 @@ set(HTTPLIB_REQUIRE_OPENSSL ON CACHE BOOL "" FORCE)
 
 set(snapshot_sources
     github/commit.cpp
+    github/rate_limit.cpp
     snapshot/repo_snapshot.cpp
     snapshot/store.cpp)
 
@@ -56,6 +57,7 @@ target_compile_definitions(agentlens_server PRIVATE
 
 add_executable(agentlens_server_tests
     tests/snapshot_test.cpp
+    tests/rate_limit_test.cpp
     tests/repo_tree_test.cpp
     core/repo_tree.cpp
     logging/logging.cpp

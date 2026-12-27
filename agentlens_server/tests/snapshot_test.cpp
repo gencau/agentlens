@@ -225,6 +225,91 @@ TEST(GitHubCommitTest, ReadsCommitsFromGitHubReply)
     EXPECT_EQ(commits[1].sha, "c1");
 }
 
+TEST(GitHubCommitTest, RangeRequiresEveryParentBackToBaseIncludingBots)
+{
+    const std::string base(40, 'a');
+    const std::string middle(40, 'b');
+    nlohmann::json page = {
+        {{"sha", sha}, {"parents", {{{"sha", middle}}}}},
+        {{"sha", middle}, {"author", {{"type", "Bot"}}}, {"parents", {{{"sha", base}}}}}
+    };
+    EXPECT_EQ(linearCommitRange(page, sha, base), (std::vector<std::string>{sha, middle}));
+    EXPECT_EQ(linearCommitRange(page, sha, middle), (std::vector<std::string>{sha}));
+    EXPECT_TRUE(linearCommitRange(page, sha, std::string(40, 'c')).empty());
+    EXPECT_TRUE(linearCommitRange(page, middle, base).empty());
+    page[1]["parents"].push_back({{"sha", std::string(40, 'c')}});
+    EXPECT_TRUE(linearCommitRange(page, sha, base).empty());
+    page[1]["parents"] = nullptr;
+    EXPECT_TRUE(linearCommitRange(page, sha, base).empty());
+    page.erase(1);
+    EXPECT_TRUE(linearCommitRange(page, sha, base).empty());
+}
+
+TEST(GitHubCommitTest, ARevertedRenameInvalidatesBothFoldersAndTheirParents)
+{
+    const auto changed = changedFolders({{{"src/new/x", "renamed", "lib/old/x"}},
+                                         {{"lib/old/x", "renamed", "src/new/x"}}});
+    ASSERT_TRUE(changed);
+    for (const std::string path : {"", "src", "src/new", "lib", "lib/old"})
+        EXPECT_EQ(changed->count(path), 1u);
+    EXPECT_EQ(changed->count("src/newer"), 0u);
+    EXPECT_EQ(changed->count("lib/other"), 0u);
+}
+
+TEST(GitHubCommitTest, IncompleteFileListsCannotProveFoldersUnchanged)
+{
+    EXPECT_FALSE(changedFolders({{{"src/file", "renamed", ""}}}));
+    EXPECT_FALSE(changedFolders({{{"", "modified", ""}}}));
+    const std::vector<FileChange> capped(MAX_COMMIT_FILES, {"src/file", "modified", ""});
+    EXPECT_FALSE(changedFolders({capped}));
+}
+
+TEST(FileCommitsTest, GraphQLHistoryPreservesOrderAndCacheFormat)
+{
+    const std::string older(40, 'c');
+    const nlohmann::json history = {
+        {"nodes", {{{"oid", sha}, {"committedDate", "2026-12-05T13:20:09Z"}},
+                   {{"oid", older}, {"committedDate", "2026-11-30T12:00:00Z"}}}},
+        {"pageInfo", {{"hasNextPage", false}}}
+    };
+    const auto file = FileCommits::fromGraphQL(history);
+    ASSERT_TRUE(file);
+    const FileCommits expected{{{sha, "2026-12-05T13:20:09Z"}, {older, "2026-11-30T12:00:00Z"}}, FetchStatus::Complete};
+    EXPECT_EQ(nlohmann::json(*file), nlohmann::json(expected));
+}
+
+TEST(FileCommitsTest, EmptyGraphQLHistoryRequiresExplicitEndOfHistory)
+{
+    nlohmann::json history = {{"nodes", nlohmann::json::array()}};
+    EXPECT_FALSE(FileCommits::fromGraphQL(history));
+    history["pageInfo"] = nlohmann::json::object();
+    EXPECT_FALSE(FileCommits::fromGraphQL(history));
+    history["pageInfo"]["hasNextPage"] = "false";
+    EXPECT_FALSE(FileCommits::fromGraphQL(history));
+    history["pageInfo"]["hasNextPage"] = false;
+    const auto empty = FileCommits::fromGraphQL(history);
+    ASSERT_TRUE(empty);
+    EXPECT_TRUE(empty->isComplete());
+    EXPECT_TRUE(empty->commits.empty());
+}
+
+TEST(FileCommitsTest, GraphQLHistoryWithMorePagesOrAMalformedNodeNeedsRest)
+{
+    const nlohmann::json node = {{"oid", sha}, {"committedDate", "2026-12-05T13:20:09Z"}};
+    nlohmann::json history = {{"nodes", nlohmann::json::array({node})}, {"pageInfo", {{"hasNextPage", true}}}};
+    EXPECT_FALSE(FileCommits::fromGraphQL(history));
+    history["pageInfo"]["hasNextPage"] = false;
+    history["nodes"].push_back(nullptr);
+    EXPECT_FALSE(FileCommits::fromGraphQL(history));
+    history["nodes"][1] = {{"oid", sha}};
+    EXPECT_FALSE(FileCommits::fromGraphQL(history));
+    history["nodes"][1]["committedDate"] = "invalid";
+    EXPECT_FALSE(FileCommits::fromGraphQL(history));
+    history["nodes"][1] = node;
+    history["nodes"][1]["oid"] = "";
+    EXPECT_FALSE(FileCommits::fromGraphQL(history));
+}
+
 // GitHub's reply and commits.json have different shapes: each reader only
 // accepts its own, so reading one with the other fails instead of guessing.
 TEST(GitHubCommitTest, EachReaderOnlyAcceptsItsOwnFormat)
@@ -594,6 +679,11 @@ TEST_F(JsonSnapshotStoreTest, LatestWithCommitsIsTheNewestCommitThatHasThem)
 
     // Asking for newer itself: the one before it.
     EXPECT_EQ(store.loadLatestWithCommits("owner/repo", newer)->getSha(), older);
+
+    // A newer snapshot may have histories without any code evolution analysis.
+    ASSERT_FALSE(store.saveJson("owner/repo", older, "code-folders.json", nlohmann::json::object()));
+    EXPECT_EQ(store.latestShaWithFile("owner/repo", newest, "code-folders.json"), older);
+    EXPECT_TRUE(store.latestShaWithFile("owner/repo", older, "code-folders.json").empty());
 }
 
 TEST_F(JsonSnapshotStoreTest, LatestWithCommitsOfAnUnknownRepoIsNullopt)

@@ -41,4 +41,4 @@ std::optional<std::vector<FileChange>> loadCachedCommitFiles(const std::string& 
 std::tuple<GitHubResponse, std::vector<FileChange>> getCommitFilesCached(const std::string& repoName,
                                                                         const std::string& sha,
                                                                         JsonSnapshotStore& store,
-                                                                        int& requests);
+                                                                        int& requests, bool* cacheFailed = nullptr);

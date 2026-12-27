@@ -197,15 +197,22 @@ std::optional<std::string> JsonSnapshotStore::loadBlob(const std::string& name, 
 std::optional<RepoSnapshot> JsonSnapshotStore::loadLatestWithCommits(const std::string& name,
                                                                      const std::string& exceptSha)
 {
-    // Each snapshot is a folder named by its sha. Only configs.json is read to compare
-    // dates; the commits of the newest one are loaded at the end.
+    const std::string latestSha = latestShaWithFile(name, exceptSha, COMMITS_FILENAME);
+    if (latestSha.empty())
+        return std::nullopt;
+    return load(name, latestSha);
+}
+
+std::string JsonSnapshotStore::latestShaWithFile(const std::string& name, const std::string& exceptSha,
+                                                  const fs::path& filename)
+{
     std::string latestSha;
     std::chrono::system_clock::time_point latestDate;
     std::error_code ec;
     for (const fs::directory_entry& entry : fs::directory_iterator(m_root / name, ec))
     {
         const std::string sha = entry.path().filename().string();
-        if (sha == exceptSha || !fs::exists(entry.path() / COMMITS_FILENAME, ec))
+        if (sha == exceptSha || !fs::exists(entry.path() / filename, ec))
             continue;   // also skips "blobs" and "commit-files"
         const auto snap = readConfigs(entry.path() / CONFIGS_FILENAME, name, sha);
         if (snap && (latestSha.empty() || snap->getCommitterDate() > latestDate))
@@ -214,9 +221,7 @@ std::optional<RepoSnapshot> JsonSnapshotStore::loadLatestWithCommits(const std::
             latestDate = snap->getCommitterDate();
         }
     }
-    if (latestSha.empty())
-        return std::nullopt;
-    return load(name, latestSha);
+    return latestSha;
 }
 
 std::error_code JsonSnapshotStore::saveCommitFiles(const std::string& name, const std::string& sha,
