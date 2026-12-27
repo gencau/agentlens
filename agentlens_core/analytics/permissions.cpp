@@ -360,6 +360,24 @@ void addSubagentTools(FilePermissions& result, const PermissionRule& base, const
 
 // ---- Reading a file -------------------------------------------------------------------
 
+bool mayDeclarePermissions(const ConfigFile& file)
+{
+    if (file.isSymlink())
+        return false;
+    switch (file.getType())
+    {
+        case ConfigType::Settings:
+        case ConfigType::Subagent:
+        case ConfigType::Skill:
+        case ConfigType::Command:
+        case ConfigType::Hook:
+        case ConfigType::MCP:
+            return true;
+        default:
+            return false;
+    }
+}
+
 FilePermissions readPermissions(const ConfigFile& file, const std::string& text)
 {
     // A plugin's files apply only once the plugin is installed; a link's text is its target.
@@ -380,6 +398,72 @@ FilePermissions readPermissions(const ConfigFile& file, const std::string& text)
     if (agent == 0)
         return readSharedPermissions(file, text);
     return FilePermissions{};
+}
+
+// ---- Combining files ------------------------------------------------------------------
+
+// True if rule turns off the MCP server named name: a list of servers turned off, or a
+// Codex server's "enabled = false".
+static bool turnsOffMcpServer(const PermissionRule& rule, const std::string& name)
+{
+    if (rule.target != Target::Mcp || rule.decision != Decision::Deny || rule.pattern != name)
+        return false;
+    return rule.key == "disabledMcpjsonServers" || rule.key == "disabledMcpServers" || rule.key == "mcp.excluded" ||
+           rule.key == "mcp_servers." + name + ".enabled";
+}
+
+// Marks each server that a rule of another file, or of its own, turns off for some of its agents.
+static void markMcpServersTurnedOff(RepoPermissions& combined)
+{
+    for (McpServer& server : combined.servers)
+    {
+        for (const PermissionRule& rule : combined.rules)
+        {
+            const Agents agents = rule.appliesTo & server.appliesTo;
+            if (agents == 0 || rule.scope != Scope::Agent || !turnsOffServer(rule, server.name))
+                continue;
+            server.disabledFor |= agents;
+            const std::string by = rule.source + " " + rule.key;
+            if (std::find(server.disabledBy.begin(), server.disabledBy.end(), by) == server.disabledBy.end())
+                server.disabledBy.push_back(by);
+        }
+    }
+}
+
+// Makes the rules of .geminiignore NoEffect if Gemini's settings turn the file off.
+static void applyRespectGeminiIgnore(RepoPermissions& combined)
+{
+    std::string turnedOffBy;
+    for (const AgentMode& mode : combined.modes)
+    {
+        if (mode.key == "context.fileFiltering.respectGeminiIgnore" && mode.value == "false")
+            turnedOffBy = mode.source;
+    }
+    if (turnedOffBy.empty())
+        return;
+    for (PermissionRule& rule : combined.rules)
+    {
+        if (rule.key == ".geminiignore")
+        {
+            rule.status = RuleStatus::NoEffect;
+            rule.note = "turned off by respectGeminiIgnore in " + turnedOffBy;
+        }
+    }
+}
+
+RepoPermissions combinePermissions(const std::vector<FilePermissions>& files)
+{
+    RepoPermissions combined;
+    for (const FilePermissions& file : files)
+    {
+        combined.rules.insert(combined.rules.end(), file.rules.begin(), file.rules.end());
+        combined.modes.insert(combined.modes.end(), file.modes.begin(), file.modes.end());
+        combined.hooks.insert(combined.hooks.end(), file.hooks.begin(), file.hooks.end());
+        combined.servers.insert(combined.servers.end(), file.servers.begin(), file.servers.end());
+    }
+    markServersTurnedOff(combined);
+    applyRespectGeminiIgnore(combined);
+    return combined;
 }
 
 // ---- JSON output ----------------------------------------------------------------------
@@ -458,7 +542,9 @@ void to_json(json& j, const McpServer& server)
         {"remote", server.remote},
         {"run", server.run},
         {"status", toString(server.status)},
-        {"note", server.note}
+        {"note", server.note},
+        {"disabled_for", agentList(server.disabledFor)},
+        {"disabled_by", server.disabledBy}
     };
 }
 
@@ -471,5 +557,15 @@ void to_json(json& j, const FilePermissions& permissions)
         {"hooks", permissions.hooks},
         {"servers", permissions.servers},
         {"unread", permissions.unread}
+    };
+}
+
+void to_json(json& j, const RepoPermissions& permissions)
+{
+    j = json{
+        {"rules", permissions.rules},
+        {"modes", permissions.modes},
+        {"hooks", permissions.hooks},
+        {"servers", permissions.servers}
     };
 }

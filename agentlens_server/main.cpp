@@ -148,6 +148,21 @@ int main()
                 send(res, handleTopics(repoName, sha));
             });
 
+    svr.Get("/api/permissions",
+            [](const Request &req, Response &res)
+            {
+                if (!req.has_param("repo"))
+                    return send(res, errorResponse(400, "missing 'repo' param"));
+
+                std::string repoName = req.get_param_value("repo");
+                if (repoName.find('/') == std::string::npos)
+                    return send(res, errorResponse(400, "invalid 'repo' param"));
+
+                // The commit the page analyzed; checked by the handler.
+                std::string sha = req.has_param("sha") ? req.get_param_value("sha") : "";
+                send(res, handlePermissions(repoName, sha));
+            });
+
     // The web files, which the browser must check for a newer version before using its copy.
     svr.set_mount_point("/", AGENTLENS_WEB_DIR, {{"Cache-Control", "no-cache"}});
 

@@ -1,0 +1,28 @@
+# permissions_handler (permissions_handler.h, permissions_handler.cpp)
+
+The handler of `/api/permissions`. It reads the configuration files that may declare permissions, and leaves the reading of each format to `agentlens_core/analytics/permissions` (see its note).
+
+## Design
+
+- **Which files:** `mayDeclarePermissions` (core): settings, subagents, skills, commands, hooks and MCP files. Not context files or rules, which hold instructions, not permissions. Not plugin files or symlinks. Some files of these types give nothing (`copilot-setup-steps.yml`, Gemini commands), but listing exactly which ones would repeat the readers' choices in a second place.
+- **Size cap before parsing:** `MAX_PERMISSIONS_FILE_SIZE = 256 KiB`, the same value as references. Every file is parsed (JSON, TOML, YAML or Starlark), and configuration files are small, so a larger file is listed with `too_large` and not fetched. The size comes from the tree, so the cap applies before the text is downloaded.
+- **Snapshots saved without blob shas** get them from the tree, fetched at most once per request, as in topics and references.
+- **The reply:**
+  - `rules`, `modes`, `hooks`, `servers`: every file's records together, from `combinePermissions`. That applies what one file does to another: MCP servers turned off by a settings file, and `.geminiignore` turned off by `respectGeminiIgnore`. Each record keeps its `source`.
+  - `files`: one entry per file. Each has `path`, `link`, `type`, `written_for` and `read`, plus:
+    - `too_large`;
+    - once read, `ok` (valid in its format) and `unread` (what the reader couldn't read).
+  - `files_read` and `complete`.
+- **Logged for debugging** (`logLine`), only when the result is computed, not when it comes from the cache:
+  - a file over the size cap;
+  - a file not valid in its format;
+  - a file with unread entries, listed.
+
+  To see the lines again, delete the commit's `permissions.json` or raise `PERMISSIONS_VERSION`.
+- `permissions.json` is saved only when every file under the cap was read; otherwise a later request reads the rest.
+
+### Version and limits
+
+- `PERMISSIONS_VERSION` (permissions.json): raise it when a reader in `agentlens_core/analytics/permissions*.cpp`, `combinePermissions` or the reply changes.
+  - 1: first version. It covers the five agents' settings, rules, policy, ignore, hook and MCP files and frontmatter.
+- `MAX_PERMISSIONS_FILE_SIZE = 256 KiB`: larger files are not read.

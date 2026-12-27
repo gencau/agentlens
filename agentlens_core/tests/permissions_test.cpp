@@ -723,3 +723,59 @@ priority = 1
     // Not in a policies folder: a TOML file there is not a policy.
     EXPECT_TRUE(readPermissions(agentFile(".gemini/commands/x.toml", ConfigType::Command, Agent::Gemini), text).rules.empty());
 }
+
+// ---- Combining files ----
+
+TEST(PermissionsTest, OnlyFilesThatCanDeclarePermissionsAreRead)
+{
+    EXPECT_TRUE(mayDeclarePermissions(ConfigFile(".claude/settings.json", ConfigType::Settings, 1)));
+    EXPECT_TRUE(mayDeclarePermissions(ConfigFile(".mcp.json", ConfigType::MCP, 1)));
+    EXPECT_TRUE(mayDeclarePermissions(ConfigFile(".github/hooks/audit.json", ConfigType::Hook, 1)));
+    EXPECT_FALSE(mayDeclarePermissions(ConfigFile("CLAUDE.md", ConfigType::Context, 1)));
+    EXPECT_FALSE(mayDeclarePermissions(ConfigFile(".cursor/rules/db.mdc", ConfigType::Rule, 1)));
+    EXPECT_FALSE(mayDeclarePermissions(ConfigFile("plugins/x/hooks/hooks.json", ConfigType::Plugin, 1)));
+    EXPECT_FALSE(mayDeclarePermissions(ConfigFile(".claude/settings.json", ConfigType::Settings, 1, true)));
+}
+
+TEST(PermissionsTest, SettingsTurnOffServersOfOtherFilesForTheirAgents)
+{
+    const ConfigFile shared(".mcp.json", ConfigType::MCP, 1, false, 0, Agent::Claude | Agent::Copilot);
+    const FilePermissions servers = readPermissions(shared,
+        R"({"mcpServers": {"github": {"command": "npx"}, "web": {"url": "https://x.example"}}})");
+    const FilePermissions claude = readPermissions(claudeFile(".claude/settings.json", ConfigType::Settings),
+        R"({"disabledMcpjsonServers": ["github"]})");
+    const FilePermissions copilot = readPermissions(agentFile(".github/copilot/settings.json", ConfigType::Settings, Agent::Copilot),
+        R"({"disabledMcpServers": ["github"]})");
+    const FilePermissions codex = readPermissions(agentFile(".codex/config.toml", ConfigType::Settings, Agent::Codex),
+        "[mcp_servers.github]\ncommand = \"npx\"\ndisabled_tools = [\"web\"]\n");
+
+    const RepoPermissions combined = combinePermissions({servers, claude, copilot, codex});
+    ASSERT_EQ(combined.servers.size(), 3u);
+    const McpServer& github = combined.servers[0];
+    EXPECT_EQ(github.name, "github");
+    EXPECT_EQ(github.disabledFor, Agent::Claude | Agent::Copilot);
+    EXPECT_EQ(github.disabledBy, (std::vector<std::string>{".claude/settings.json disabledMcpjsonServers",
+                                                           ".github/copilot/settings.json disabledMcpServers"}));
+
+    // A tool named like a server doesn't turn the server off; neither does another agent's list.
+    EXPECT_EQ(combined.servers[1].name, "web");
+    EXPECT_EQ(combined.servers[1].disabledFor, 0u);
+    EXPECT_EQ(combined.servers[2].disabledFor, 0u);   // Codex's github: no Codex setting turns it off
+
+    const json j = combined;
+    EXPECT_EQ(j["servers"][0]["disabled_for"], json::array({"Claude", "Copilot"}));
+}
+
+TEST(PermissionsTest, RespectGeminiIgnoreFalseTurnsTheIgnoreFileOff)
+{
+    const FilePermissions ignore = readPermissions(agentFile(".geminiignore", ConfigType::Settings, Agent::Gemini), ".env\n");
+    const FilePermissions on = readPermissions(agentFile(".gemini/settings.json", ConfigType::Settings, Agent::Gemini),
+                                               R"({"context": {"fileFiltering": {"respectGeminiIgnore": true}}})");
+    EXPECT_EQ(combinePermissions({ignore, on}).rules[0].status, RuleStatus::Active);
+
+    const FilePermissions off = readPermissions(agentFile(".gemini/settings.json", ConfigType::Settings, Agent::Gemini),
+                                                R"({"context": {"fileFiltering": {"respectGeminiIgnore": false}}})");
+    const RepoPermissions combined = combinePermissions({ignore, off});
+    EXPECT_EQ(combined.rules[0].status, RuleStatus::NoEffect);
+    EXPECT_EQ(combined.rules[0].note, "turned off by respectGeminiIgnore in .gemini/settings.json");
+}

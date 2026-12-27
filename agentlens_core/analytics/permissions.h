@@ -97,6 +97,8 @@ struct McpServer
     std::string run;                        // the command line or the URL
     RuleStatus status = RuleStatus::Active;
     std::string note;
+    Agents disabledFor = 0;                 // the agents for which another file turns it off
+    std::vector<std::string> disabledBy;    // those settings: ".claude/settings.json disabledMcpjsonServers"
 };
 
 // What one configuration file declares.
@@ -110,10 +112,30 @@ struct FilePermissions
     std::vector<std::string> unread;        // what couldn't be read: "line 3: x = 1", "rule 2: no decision"
 };
 
+// Everything the files of a repository declare, together.
+struct RepoPermissions
+{
+    std::vector<PermissionRule> rules;
+    std::vector<AgentMode> modes;
+    std::vector<HookCheck> hooks;
+    std::vector<McpServer> servers;
+};
+
+// True for the files readPermissions may find something in: settings, subagents, skills,
+// commands, hooks and MCP files, but not plugin files or symlinks.
+bool mayDeclarePermissions(const ConfigFile& file);
+
 // Reads what a configuration file declares, from its text: the settings, rules, policy,
 // ignore, hook and MCP files of each agent, and the frontmatter of subagents, skills and
 // commands. Plugin files give nothing.
 FilePermissions readPermissions(const ConfigFile& file, const std::string& text);
+
+// The records of every file, with what one file does to another's applied:
+// - an MCP server turned off by a settings file (Claude's disabledMcpjsonServers, Copilot's
+//   disabledMcpServers, Gemini's mcp.excluded, Codex's enabled = false) gets disabledFor
+//   and disabledBy;
+// - Gemini's "context.fileFiltering.respectGeminiIgnore": false makes .geminiignore's rules NoEffect.
+RepoPermissions combinePermissions(const std::vector<FilePermissions>& files);
 
 // The tools of a frontmatter list, written as a YAML list, with commas, or with spaces.
 // Spaces and commas inside parentheses belong to the tool.
@@ -131,3 +153,4 @@ void to_json(nlohmann::json& j, const AgentMode& mode);
 void to_json(nlohmann::json& j, const HookCheck& hook);
 void to_json(nlohmann::json& j, const McpServer& server);
 void to_json(nlohmann::json& j, const FilePermissions& permissions);
+void to_json(nlohmann::json& j, const RepoPermissions& permissions);

@@ -93,7 +93,7 @@ Not shown on the page yet: the frontmatter and JSON, TOML and YAML content of co
 
 ## Permissions
 
-Not shown on the page yet: what configuration files allow, ask about or deny.
+Not shown on the page yet: what configuration files allow, ask about or deny (`/api/permissions`).
 
 - **Read**: the settings, rules, policy, ignore, hook and MCP files of Claude Code, Codex, Gemini CLI, Cursor and Copilot, and the frontmatter of their subagents, skills and commands.
 - **Codex `.rules` files are not run**: only top-level calls with literal arguments are read. Variables, loops, functions and `load` are listed as unread, with their line.
@@ -103,6 +103,8 @@ Not shown on the page yet: what configuration files allow, ask about or deny.
 - **Hooks**: only their event, matcher, condition and command are known; what they block is decided by their script.
 - **What the user's own settings or trust choice do is unknown**: a rule marked as applying after trust may never apply.
 - **Undefined values are not interpreted**: Codex's MCP approval modes are shown as written.
+- **Files over 256 KiB are not read**; they are listed as too large.
+- **Effects between files:** only MCP servers turned off by a settings file, and `.geminiignore` turned off by `respectGeminiIgnore`. Others are shown but not applied: an allowlist of servers (Gemini's `mcp.allowed`), `disableAllHooks`, and which servers a user approved.
 
 ## Caching and the server
 
@@ -128,6 +130,7 @@ Not shown on the page yet: what configuration files allow, ask about or deny.
 | History paths per references request | 400 | `MAX_HISTORY_PATHS`, `handlers/references_handler.cpp` |
 | Rename checks per references request | 100 | `MAX_RENAME_REQUESTS`, `handlers/references_handler.cpp` |
 | Largest file read for references | 256 KiB | `MAX_REFERENCE_FILE_SIZE`, `handlers/references_handler.cpp` |
+| Largest file read for permissions | 256 KiB | `MAX_PERMISSIONS_FILE_SIZE`, `handlers/permissions_handler.cpp` |
 | Values in one YAML document | 100,000 | `MAX_VALUES`, `agentlens_core/parsers/yaml_parser.cpp` |
 | Nesting in one YAML document | 64 | `MAX_DEPTH`, `agentlens_core/parsers/yaml_parser.cpp` |
 | Longest YAML value read as a number | 64 characters | `MAX_NUMBER_LENGTH`, `agentlens_core/parsers/yaml_parser.cpp` |

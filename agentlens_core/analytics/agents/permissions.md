@@ -79,6 +79,14 @@ The readers were split by agent so that each file stays readable. Each one decid
   - A `deny` with no `commandPrefix`, `commandRegex` or `argsPattern` is Availability, since Gemini then hides the tool. Otherwise it is Permission.
   - `priority`, `modes`, `interactive`, `subagent` and the regular expressions go into the note. There's no field for them in the shared record, and nothing to settle while the rules have no effect.
   - A `[[rules]]` table (written in one docs page) is reported: the schema reads only `[[rule]]`.
+- **Effects between files** (`combinePermissions`), applied once every file is read, since one file can change what another's records mean. Kept in core rather than the handler so that it can be tested without GitHub.
+  - MCP servers turned off by a settings file: Claude's `disabledMcpjsonServers`, Copilot's `disabledMcpServers`, Gemini's `mcp.excluded`, Codex's `enabled = false`.
+    - The match is by server name, and only by these keys, so a tool that happens to share a server's name doesn't turn the server off.
+    - It only counts for the agents both records apply to. Claude's list turns a `.mcp.json` server off for Claude, not for Copilot.
+    - `disabledFor` and `disabledBy` say for whom and by which setting. The server is not removed, because it is still declared.
+  - `respectGeminiIgnore: false` makes `.geminiignore`'s rules NoEffect.
+  - Not applied: Gemini's `mcp.allowed` (an allowlist, so the servers it leaves out are off), `disableAllHooks`, and Claude's `enabledMcpjsonServers` and `enableAllProjectMcpServers`, which decide what a user is asked about, not what is turned off.
+- `mayDeclarePermissions` says which files the handler reads: those of the types a reader handles. Plugin files and symlinks are left out.
 - **Both shapes of Codex's `network.domains`** are read, a table with `allow`/`deny` lists and a domain → `"allow"`/`"deny"` table, because the docs don't show the exact shape.
 
 ## Limits
@@ -88,6 +96,5 @@ The readers were split by agent so that each file stays readable. Each one decid
 - What a hook allows or blocks is in its script. Only the event, matcher, `if` rule and command are recorded.
 - Codex MCP approval modes (`auto`, `prompt`, `writes`, `approve`) are kept as modes, not rules, because the docs don't define them.
 - A Claude pattern applied by Copilot (from `.claude/skills` or `.claude/commands`) is kept in Claude's syntax. Whether Copilot matches it the same way is not documented.
-- What one file does to another is left to the handler: `disabledMcpjsonServers` turning off a server of `.mcp.json`, or `respectGeminiIgnore: false` turning off `.geminiignore`.
 - Not read: Copilot's `allowed_models.txt` and `copilot-setup-steps.yml` (no agent rules), Gemini and Codex skills and Gemini commands (no permission fields).
 - Keys that are not about permissions are not read: `model`, `env`, `apiKeyHelper`, and others.

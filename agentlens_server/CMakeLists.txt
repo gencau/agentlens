@@ -26,6 +26,7 @@ add_executable(agentlens_server
                 handlers/code_evolution_handler.cpp
                 handlers/references_handler.cpp
                 handlers/topics_handler.cpp
+                handlers/permissions_handler.cpp
                 core/analyze.cpp
                 core/repo_tree.cpp
                 github/request.cpp
