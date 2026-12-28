@@ -1,25 +1,26 @@
 // Run with node --test web/tests/background_scan.test.cjs
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const { join } = require("node:path");
-const { test } = require("node:test");
-const vm = require("node:vm");
+const { afterEach, test } = require("node:test");
+const { finishScan } = require("../js/analysis.js");
+const { fetchHistory } = require("../js/maintenance/permission-history.js");
+const { fetchCodeEvolution } = require("../js/maintenance/code-evolution.js");
+const { analysisApi } = require("../js/shared/api.js");
 
-const script = readFileSync(join(__dirname, "../js/scripts.js"), "utf8");
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+    globalThis.fetch = originalFetch;
+});
+
 const preview = { repository: "owner/repo", branch: "main", sha: "a".repeat(40), complete: false };
 
 function scanner(replies, httpError = false) {
     const requests = [];
-    const page = {
-        document: { getElementById: () => ({ addEventListener() {} }) },
-        async fetch(url, { signal }) {
-            requests.push({ url, signal });
-            const data = replies.shift();
-            return { ok: !(httpError && data.error), text: async () => JSON.stringify(data) };
-        },
+    globalThis.fetch = async (url, { signal }) => {
+        requests.push({ url, signal });
+        const data = replies.shift();
+        return { ok: !(httpError && data.error), text: async () => JSON.stringify(data) };
     };
-    vm.runInNewContext(script, page);
-    return { requests, finish: page.finishScan, history: page.fetchHistory, evolution: page.fetchCodeEvolution };
+    return { requests, finish: finishScan, history: fetchHistory, evolution: fetchCodeEvolution };
 }
 
 test("continues the preview commit and keeps the original branch", async () => {
@@ -64,6 +65,22 @@ test("aborting a scan discards even a late completion", async () => {
 
 const historyQuery = "repo=owner%2Frepo&sha=" + preview.sha;
 const base = { sha: "b".repeat(40) };
+
+test("Timeline and Maintenance share pending commits until the file list refreshes", async () => {
+    const { requests } = scanner([{ complete: false }, { complete: true }]);
+    const partial = analysisApi(preview);
+    assert.equal(analysisApi({ repository: "other/repo" }).query, "repo=other%2Frepo");
+    const pending = partial.getCommits();
+    assert.equal(partial.getCommits(), pending);
+
+    const full = analysisApi({ ...preview, complete: true });
+    const refreshed = full.getCommits();
+    assert.notEqual(refreshed, pending);
+    assert.equal((await pending).complete, false);
+    assert.equal((await refreshed).complete, true);
+    const url = "/api/getcommits?" + historyQuery;
+    assert.deepEqual(requests.map((request) => request.url), [url, url]);
+});
 
 test("permission history resumes the selected earlier tree until the comparison is ready", async () => {
     const { requests, history } = scanner([

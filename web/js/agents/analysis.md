@@ -1,0 +1,5 @@
+# analysis.js
+
+- **Incomplete file lists.** Show the preview immediately and request one batch at a time for its SHA. Only the notice changes between batches. A directory count that fails to increase, a different commit, or a server error stops automatic requests. Stop aborts the fetch and keeps the preview. A new analysis cancels the previous one, and detached notices cannot update the next page.
+- **Completing a scan.** Rebuild the results with the full file list. Each new card copies the open flag and selected tab from its predecessor. Restore the open cards only after mounting the new DOM so their loaders have connected panels. A fresh API instance ensures that the refreshed tabs include newly discovered files even when the SHA is unchanged.
+- **Starting a new analysis.** `createAnalyzer` keeps the current run local to one results element. A new submission aborts its predecessor's scan and disposes its cards. Each new card starts closed on its first tab. The summary receives the buttons from those same cards, which prevents a button from retaining the previous repository's open state.

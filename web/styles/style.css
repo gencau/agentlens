@@ -19,7 +19,7 @@
     --chart-bar-hover: #0f766e;
     --agent-own: #0d9488;       /* own/shared bar in the agent chips: one hue, dark and light */
     --agent-shared: #9fd3ce;
-    /* One color per type, in TYPE_ORDER (scripts.js): Context, Command, Subagent, Skill,
+    /* One color per type, in TYPE_ORDER (js/shared/types.js): Context, Command, Subagent, Skill,
        Settings, Hook, Rule, MCP. A validated categorical order: neighbors stay apart for
        color-blind readers. 2, 3, 4 and 5 are under 3:1 on white, so a type's color is
        always shown next to its name. */
@@ -583,7 +583,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
     font-size: 0.9rem;
 }
 
-/* What a tab reads when it isn't every configuration file (scopeNote in scripts.js): the
+/* What a tab reads when it isn't every configuration file (scopeNote in js/shared/types.js): the
    same callout at the top of each such tab. */
 .scope-note {
     display: flex;
@@ -675,7 +675,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
     font-weight: 600;
 }
 
-/* ---- Distribution charts (columnChart in scripts.js) ------------------------ */
+/* ---- Distribution charts (columnChart in js/charts/distribution.js) ------------------------ */
 
 /* Side margins leave room for the edge labels centered on the outer boundaries. */
 .chart { margin: 4px 12px 10px; }
@@ -777,7 +777,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
 /* A meter filled with a type's color: a neutral track, so the two never clash. */
 .meter.typed { background: var(--surface-muted); }
 
-/* A type's dot, before its name (typeSwatch in scripts.js). */
+/* A type's dot, before its name (typeSwatch in js/shared/types.js). */
 .type-swatch {
     display: inline-block;
     flex: none;
@@ -912,7 +912,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
 .tile-stats .stats-table th,
 .tile-stats .stats-table td { padding: 4px 2px; }
 
-/* A thin line under the header once the body is scrolled (set from scripts.js). */
+/* A thin line under the header once the body is scrolled (set from js/tiles.js). */
 .tile.scrolled .tile-header { box-shadow: 0 1px 0 var(--border); }
 
 /* Fade the bottom edge while more is below (macOS hides scrollbars until you scroll). */
@@ -963,7 +963,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
 .tile .file,
 .agent-file-list .file { font-weight: 600; }
 
-/* ---- Maintenance patterns: commits over time (commitChart in scripts.js) ------ */
+/* ---- Maintenance patterns: commits over time (commitChart in js/charts/commit-chart.js) ------ */
 
 /* The id makes these win over the children's own margins (e.g. .line-chart's). */
 #maintenance-body > * + *,
@@ -1000,7 +1000,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
 .history-change .permission-line { margin: 6px 0 6px 14px; }
 .history-change .permission-action { min-width: 3.5em; }
 
-/* ---- Mirrored instructions (mirrorSection in scripts.js) ---------------------- */
+/* ---- Mirrored instructions (mirrorSection in js/maintenance/mirrors.js) ---------------------- */
 
 .mirror-group {
     margin-top: 10px;
@@ -1139,7 +1139,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
 
 .mirror-group .analytics-note { margin-top: 4px; font-size: 0.8rem; }
 
-/* Type filters above everything they scope (typeFilter in scripts.js). */
+/* Type filters above everything they scope (typeFilter in js/maintenance/commits.js). */
 .type-filter {
     display: flex;
     flex-wrap: wrap;
@@ -1271,7 +1271,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
     font-size: 0.8rem;
 }
 
-/* max-height is set by scrollAfterRows in scripts.js, measured from the rows' offsetTop. */
+/* max-height is set by scrollAfterRows in js/shared/tables.js, measured from the rows' offsetTop. */
 .table-scroll {
     position: relative;
     overflow-y: auto;
@@ -1355,7 +1355,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
     color: var(--text);
 }
 
-/* ---- Permissions (permissionsContent in scripts.js) ---------------------------- */
+/* ---- Permissions (permissionsContent in js/analytics/permissions/permissions.js) ---------------------------- */
 
 .permissions {
     display: flex;
@@ -1539,7 +1539,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
 
 .permission-more { margin-top: 6px; }
 
-/* ---- Activity by file (activityGrid in scripts.js) ---------------------------- */
+/* ---- Activity by file (activityGrid in js/charts/activity-grid.js) ---------------------------- */
 
 .activity-head {
     display: flex;
@@ -1671,7 +1671,7 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
     .timeline-axis > span:not(.timeline-track) { display: none; }
 }
 
-/* Waiting: a robot walking from file to file with a magnifying glass (waitingAgent in scripts.js).
+/* Waiting: a robot walking from file to file with a magnifying glass (waitingAgent in js/shared/loading.js).
    One 8 s walk: in from the left, a stop at each file, out on the right, a pause off screen.
    Each quarter (2 s) is a walk of 1.12 s then a stop of 0.88 s; the legs, the bounce, the bend
    and the glass repeat every 2 s, so the robot walks, then bends over the file to look at it
