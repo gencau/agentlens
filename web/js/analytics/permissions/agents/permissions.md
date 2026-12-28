@@ -7,3 +7,5 @@
     - Both listed every file's details, which the repository itself shows. What a reader wants is the pattern: what is allowed or denied, what one agent may do and another may not, and rules that contradict each other.
 
 - Files are linked only where they are needed to act (findings, conflicts, no effect), and in the closed list of files read. In the table, they are named after a row or listed in its tooltip.
+
+The view consumes a single report from `permission-data.js`. Its file lookup supplies the source links for findings, conflicts and ignored declarations.

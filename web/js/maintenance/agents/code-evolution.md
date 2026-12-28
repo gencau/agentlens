@@ -6,3 +6,5 @@
 - **Code evolution lists the files it doesn't compare.** The server only compares context files and rules with the code (see `agentlens_server/analytics/agents/code_evolution.md`) and returns the others in `not_compared`. The tab shows them in a closed list at the end, also when nothing could be compared, so a repository with only commands or skills doesn't look like it has no configuration at all.
 
 Each panel owns one scan controller. Keeping it while paused prevents another tab selection from spending quota. Only Resume starts a fresh controller. Disposing the panel also clears a pending cooldown timer.
+
+Partial and final responses both use `codeEvolutionData` in `code-evolution-data.js`. The panel retains the progress controls while rendering the updated groups.

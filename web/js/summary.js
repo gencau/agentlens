@@ -1,7 +1,8 @@
 import { element, icon, pathLink, safeLink } from "./shared/dom.js";
 import { plural } from "./shared/formatting.js";
 import { scrollAfterRows } from "./shared/tables.js";
-import { groupByType, inAgentOrder, typeSwatch } from "./shared/types.js";
+import { agentFiles, groupByType } from "./shared/files.js";
+import { typeSwatch } from "./shared/types.js";
 
 export function buildSummary(data, files, toggles) {
     const summary = document.createElement("div");
@@ -32,29 +33,10 @@ export function buildSummary(data, files, toggles) {
     return summary;
 }
 
-// One chip per agent the repo uses, counting every file that agent loads. An agent is
-// "used" when at least one file is in its own format (written_for): most agents can read
-// CLAUDE.md or AGENTS.md, so that alone doesn't say anything. Its files are its own ones
-// plus shared ones: written for another agent, or in a shared format no single agent owns
-// (AGENTS.md, .agents/skills, .mcp.json, ...). A repo with only such files gets one "Shared format"
-// chip instead. Each chip is a button that lists its files in a panel below the summary;
-// pressing it again closes the list. Returns {rows, panel}, or null when no file lists
-// agents (an older snapshot).
+// Each chip opens a list of the files that agent loads.
 function agentChips(files) {
-    const own = new Map();      // agent -> files in its own format
-    const shared = new Map();   // agent -> other files it loads too
-    const standard = [];
-    for (const file of files) {
-        const forAgents = Array.isArray(file.written_for) ? file.written_for : [];
-        const readBy = Array.isArray(file.read_by) ? file.read_by : [];
-        if (readBy.length === 0) continue;
-        if (forAgents.length === 0) standard.push(file);
-        for (const agent of forAgents) addTo(own, agent, file);
-        for (const agent of readBy) {
-            if (!forAgents.includes(agent)) addTo(shared, agent, file);
-        }
-    }
-    if (own.size === 0 && standard.length === 0) return null;
+    const { agents, standard } = agentFiles(files);
+    if (agents.length === 0 && standard.length === 0) return null;
 
     const panel = document.createElement("section");
     panel.className = "agent-files";
@@ -85,7 +67,7 @@ function agentChips(files) {
     const row = agentRow();
     rows.appendChild(row);
 
-    if (own.size === 0) {
+    if (agents.length === 0) {
         row.append(agentChip("Shared format", standard.length, null, null,
                        plural(standard.length, "file") + " in a shared format read by several agents " +
                        "(AGENTS.md, .agents/skills, .mcp.json, ...)",
@@ -94,12 +76,7 @@ function agentChips(files) {
         return { rows, panel };
     }
 
-    // Most files in its own format first: the repo's main agent leads. sort() keeps
-    // AGENT_ORDER for agents with the same number.
-    const agents = inAgentOrder(own).sort((a, b) => b[1].length - a[1].length);
-    for (const [agent, ownFiles] of agents) {
-        const sharedFiles = shared.get(agent) || [];
-        const loads = ownFiles.length + sharedFiles.length;
+    for (const { agent, ownFiles, sharedFiles, loads } of agents) {
         row.appendChild(agentChip(agent, loads, ownFiles.length, sharedFiles.length,
             agent + " loads " + plural(loads, "file") + ": " + ownFiles.length + " in its own format, " +
             sharedFiles.length + " written for other agents or in a shared format",
@@ -109,11 +86,6 @@ function agentChips(files) {
             ])));
     }
     return { rows, panel };
-}
-
-function addTo(map, key, value) {
-    if (!map.has(key)) map.set(key, []);
-    map.get(key).push(value);
 }
 
 // The agents line, starting with its label: the agent icon and "Agents".
@@ -192,7 +164,7 @@ function agentFileList(title, sections, onClose) {
             list.appendChild(heading);
             items.push(heading);
         }
-        for (const [type, typeFiles] of groupByType([...section.files])) {
+        for (const [type, typeFiles] of groupByType(section.files)) {
             for (const file of typeFiles) {
                 const item = document.createElement("li");
                 item.append(typeSwatch(type), pathLink(file), element("span", type + ownerOf(file, section), "agent-file-type"));

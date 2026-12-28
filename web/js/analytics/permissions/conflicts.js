@@ -1,21 +1,17 @@
 import { element, note, pathLink } from "../../shared/dom.js";
-import { capitalize, isObject } from "../../shared/formatting.js";
+import { capitalize } from "../../shared/formatting.js";
 import { agentList, limitedList } from "./lists.js";
-import { agentNamesIn, ruleMeaning } from "./rules.js";
+import { agentNamesIn } from "./rules.js";
 
 // Rules that never apply because a stricter one covers them, or a note that there are none.
-export function conflictList(conflicts, cut, rules, byPath) {
-    const list = (Array.isArray(conflicts) ? conflicts : [])
-        .filter((c) => isObject(c) && rules[c.stricter] !== undefined && rules[c.covered] !== undefined);
+export function conflictList(list, cut, byPath) {
     const heading = element("h4", "Conflicts" + (list.length > 0 ? " (" + list.length + (cut ? "+" : "") + ")" : ""),
                             "permission-heading");
     if (list.length === 0) {
         return [heading, note("None: no rule is overridden by a stricter one for the same agent. Compared: shell " +
                               "commands, tools and MCP tools, and paths and hosts written the same way.")];
     }
-    const items = limitedList(list, (conflict) => {
-        const covered = rules[conflict.covered];
-        const stricter = rules[conflict.stricter];
+    const items = limitedList(list, ({ covered, stricter, agents }) => {
         const fileOf = (rule) => pathLink(byPath.get(rule.source) || { path: rule.source });
         const item = document.createElement("li");
         item.className = "permission-row";
@@ -27,7 +23,7 @@ export function conflictList(conflicts, cut, rules, byPath) {
                             "permission-action"),
                     element("code", stricter.pattern, "permission-pattern"),
                     element("span", "in", "permission-action"), fileOf(stricter),
-                    agentList(agentNamesIn(conflict.agents)));
+                    agentList(agents));
         item.appendChild(line);
         return item;
     });
@@ -46,13 +42,7 @@ function coveredWord(rule) {
 }
 
 // Settings the agents ignore in a project file, with why.
-export function noEffectList(rules, modes, hooks, servers, byPath) {
-    const records = [
-        ...rules.map((r) => ({ label: ruleMeaning(r), text: r.pattern, record: r })),
-        ...modes.map((m) => ({ label: "mode", text: m.key + " = " + m.value, record: m })),
-        ...hooks.map((h) => ({ label: "hook", text: h.event + ": " + h.run, record: h })),
-        ...servers.map((s) => ({ label: "MCP server", text: s.name, record: s })),
-    ].filter((entry) => entry.record.status === "no_effect");
+export function noEffectList(records, byPath) {
     if (records.length === 0) return [];
     return [
         element("h4", "No effect (" + records.length + ")", "permission-heading"),

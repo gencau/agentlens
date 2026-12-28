@@ -1,28 +1,8 @@
-import { element, note, pathLink } from "../../shared/dom.js";
 import { isObject, plural } from "../../shared/formatting.js";
-import { agentList, limitedList } from "./lists.js";
 import {
     DECISION_WORDS, agentNamesIn, appliesTo, groupBySource, inheritsTools, recordsWith, ruleMeaning,
     rulesAt, shortFileName, subjectsOfRule, toolSet, toolWord,
 } from "./rules.js";
-
-// A finding opens to the declarations behind it, with a link to each source.
-function findingRow({ agent, subject, summary, evidence }, byPath) {
-    const item = document.createElement("li");
-    const details = document.createElement("details");
-    const head = document.createElement("summary");
-    head.append(agent ? agentList([agent]) : element("strong", subject + "  ·"), " ", summary);
-    details.append(head, limitedList(evidence, ({ record, label, text }) => {
-        const line = element("li", "", "permission-line reference-head");
-        line.append(element("span", label, "permission-action"));
-        const value = text ?? record.pattern;
-        if (value) line.append(element("code", value, "permission-pattern"));
-        line.append(pathLink(byPath.get(record.source) || { path: record.source }));
-        return line;
-    }));
-    item.appendChild(details);
-    return item;
-}
 
 // The grant's reach, before narrower rules are applied.
 function grantReach(rule) {
@@ -206,17 +186,9 @@ export function decisionFindings(agents, comparisons, rules) {
     return findings;
 }
 
-export function permissionFindings(agents, rules, modes, hooks, servers, data, byPath) {
-    const box = element("section", "", "permission-findings");
-    box.appendChild(element("h4", "Findings", "permission-heading"));
-    const conflicts = Array.isArray(data.conflicts) ? data.conflicts.filter(isObject) : [];
-    const grants = Array.isArray(data.broad_grants) ? data.broad_grants.filter(isObject) : [];
-    function section(title, rows) {
-        if (rows.length === 0) return;
-        const part = document.createElement("div");
-        part.append(element("h5", title), limitedList(rows, (row) => findingRow(row, byPath), 3));
-        box.appendChild(part);
-    }
+export function findingSections(records, conflicts, broadGrants, differences) {
+    const { agents, rules, modes, hooks, servers, comparisons } = records;
+    const grants = Array.isArray(broadGrants) ? broadGrants.filter(isObject) : [];
     const broad = [];
     const inherited = [];
     const trust = [];
@@ -227,15 +199,12 @@ export function permissionFindings(agents, rules, modes, hooks, servers, data, b
         inherited.push(...inheritedFindings(agent, rules, modes, covered));
         trust.push(...trustFindings(agent, rules, modes, hooks, servers, covered));
     }
-    section("Broad grants", broad);
-    section("Inherited tools", inherited);
-    section("Shared files with different rules", sharedFileFindings(agents, data.file_differences, rules));
-    section("Different decisions", decisionFindings(agents, data.comparisons, rules));
-    section("Requires trust", trust);
-    section("Overridden grants", agents.flatMap((a) => soleFindings(a, conflicts, rules)));
-    if (box.children.length === 1) {
-        box.appendChild(note("No findings in the declarations compared."));
-    }
-    if (data.conflicts_cut) box.appendChild(note("The conflict list was cut short. Some overrides may be missing."));
-    return box;
+    return [
+        { title: "Broad grants", rows: broad },
+        { title: "Inherited tools", rows: inherited },
+        { title: "Shared files with different rules", rows: sharedFileFindings(agents, differences, rules) },
+        { title: "Different decisions", rows: decisionFindings(agents, comparisons, rules) },
+        { title: "Requires trust", rows: trust },
+        { title: "Overridden grants", rows: agents.flatMap((a) => soleFindings(a, conflicts, rules)) },
+    ].filter((section) => section.rows.length > 0);
 }

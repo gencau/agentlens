@@ -1,9 +1,10 @@
 import { note } from "../shared/dom.js";
-import { isObject, plural } from "../shared/formatting.js";
+import { plural } from "../shared/formatting.js";
 import { lazyPanel } from "../shared/panels.js";
 import { createCard, tabs } from "../shared/tabs.js";
 import { codeEvolutionPanel } from "./code-evolution.js";
-import { commitsPanel, readCommits } from "./commits.js";
+import { readCommits } from "./commit-data.js";
+import { commitsPanel } from "./commits.js";
 import { mirrorSection } from "./mirrors.js";
 import { permissionHistoryPanel } from "./permission-history.js";
 import { referencesPanel } from "./references.js";
@@ -42,15 +43,15 @@ export function buildMaintenance(api, files, previous) {
 
 // Notes about missing history, then the maintenance tabs.
 function maintenanceContent(data, api, byPath) {
-    const { commits, byFile } = readCommits(data);
+    const history = readCommits(data, byPath);
+    const { commits, byFile } = history;
     if (byFile.length === 0) return { content: [note("No agent configuration files to look at.")] };
     if (commits.length === 0) {
         return { content: [note("No commits found for the " + plural(byFile.length, "configuration file") + ".")] };
     }
 
     const content = [];
-    const files = isObject(data.files) ? Object.values(data.files) : [];
-    if (files.some((file) => isObject(file) && file.status === "interrupted")) {
+    if (history.interrupted) {
         content.push(note("GitHub stopped answering before all the history was fetched. Reload to fetch the rest."));
     } else if (data.complete !== true) {
         content.push(note("Some files have more commits than were fetched, so older activity may be missing."));
@@ -59,7 +60,7 @@ function maintenanceContent(data, api, byPath) {
     const mirrorsPanel = document.createElement("div");
     mirrorsPanel.appendChild(mirrorSection(data.mirrors, byPath));
     const items = [
-        { label: "Commits", panel: commitsPanel(commits, byFile, byPath) },
+        { label: "Commits", panel: commitsPanel(history) },
         { label: "Context file co-evolution", panel: mirrorsPanel },
         { label: "Code co-evolution", ...codeEvolutionPanel(api) },
         { label: "References", ...referencesPanel(api) },

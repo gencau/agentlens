@@ -4,10 +4,10 @@ import { permissionsPanel } from "./permissions/permissions.js";
 import { timelinePanel } from "./timeline.js";
 import { topicsPanel } from "./topics.js";
 
-export function buildAnalytics(api, analytics, files, groups, previous) {
+export function buildAnalytics(api, overview, previous) {
     const card = createCard("analytics", "Analytics", { previous, onOpen: () => panels.load() });
     const panels = tabs("analytics", [
-        { label: "Overview", panel: overviewPanel(analytics, files, groups) },
+        { label: "Overview", panel: overviewPanel(overview) },
         { label: "Timeline", ...timelinePanel(api) },
         { label: "Topics", ...topicsPanel(api) },
         { label: "Permissions", ...permissionsPanel(api) },

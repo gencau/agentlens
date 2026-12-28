@@ -1,9 +1,10 @@
 import { getJson } from "../shared/api.js";
 import { dateText } from "../shared/dates.js";
 import { element, note, pathLink, textButton } from "../shared/dom.js";
-import { NUMBER, fromFolder, isCount, isObject, plural } from "../shared/formatting.js";
+import { NUMBER, fromFolder, isCount, plural } from "../shared/formatting.js";
 import { scanProgress } from "../shared/loading.js";
 import { scopeNote, typeSwatch } from "../shared/types.js";
+import { codeEvolutionData } from "./code-evolution-data.js";
 
 // GET /api/codeevolution?repo=owner/repo&sha=<commit> (handleCodeEvolution in agentlens_server/handlers/code_evolution_handler.cpp):
 //   { "complete": bool,
@@ -88,9 +89,7 @@ async function runScan(box, api, scan, resumeScan) {
     box.prepend(notice);
 
     function render(data) {
-        const content = codeEvolutionContent(Array.isArray(data.files) ? data.files : [],
-                                             Array.isArray(data.no_source) ? data.no_source : [],
-                                             Array.isArray(data.not_compared) ? data.not_compared : []);
+        const content = codeEvolutionContent(codeEvolutionData(data));
         while (notice.nextSibling) notice.nextSibling.remove();
         box.append(...content);
     }
@@ -132,38 +131,17 @@ async function runScan(box, api, scan, resumeScan) {
 // An explanation, then one block per scope that config files apply to (a folder, or a rule's
 // globs): the scopes whose code moved most since their files were last edited come first,
 // the ones with no code change since in a list that opens. The files of other types close the list.
-function codeEvolutionContent(files, noSource, notCompared) {
-    const known = files.filter((f) => isObject(f) && typeof f.path === "string" && typeof f.folder === "string" &&
-                                      isCount(f.code_commits));
-    const leftOut = noSource.filter((path) => typeof path === "string");
-    const otherTypes = notCompared.filter((f) => isObject(f) && typeof f.path === "string" && typeof f.type === "string");
+function codeEvolutionContent({ moved, still, otherTypes, hasNoSource }) {
     const scope = scopeNote(["Context", "Rule"],
         "Agents load these at session start. Commands, subagents, skills, hooks and settings " +
         "do not have a clear scope, so they are left out of this analysis.");
-    if (known.length === 0) {
-        const content = [scope, note(leftOut.length > 0
+    if (!moved.length && !still.length) {
+        const content = [scope, note(hasNoSource
             ? "No context file or rule applies to source files, so there is no code to compare with."
             : "No context file or rule has commits to compare with.")];
         if (otherTypes.length > 0) content.push(notComparedList(otherTypes));
         return content;
     }
-
-    // scope (folder and globs) -> its files, each scope summed up by its most recently edited file.
-    const byScope = new Map();
-    for (const file of known) {
-        const globs = Array.isArray(file.globs) ? file.globs.filter((g) => typeof g === "string") : [];
-        const key = file.folder + "\n" + globs.join("\n");
-        if (!byScope.has(key)) byScope.set(key, { folder: file.folder, globs, files: [] });
-        byScope.get(key).files.push(file);
-    }
-    const groups = [...byScope.values()].map((g) => ({ ...g, newest: newestEdit(g.files) }));
-    groups.sort((a, b) => b.newest.code_commits - a.newest.code_commits || a.folder.localeCompare(b.folder) ||
-                          a.globs.length - b.globs.length || a.globs.join().localeCompare(b.globs.join()));
-
-    // No code change since the last edit (and every commit checked): nothing to look at, so
-    // in a list that opens. Incomplete ones stay in view: they may have changes not counted yet.
-    const moved = groups.filter((g) => g.newest.code_commits > 0 || g.newest.complete === false);
-    const still = groups.filter((g) => !moved.includes(g));
 
     const content = [scope,
                      note("Code changes made in each folder after its configuration files were last edited. " +
@@ -188,7 +166,7 @@ function codeEvolutionContent(files, noSource, notCompared) {
 function notComparedList(files) {
     const list = document.createElement("ul");
     list.className = "reference-list";
-    for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+    for (const file of files) {
         const item = document.createElement("li");
         item.className = "reference-row reference-head";
         const type = element("span", "", "mirror-detail");
@@ -200,11 +178,6 @@ function notComparedList(files) {
     group.className = "chart-data";
     group.append(element("summary", plural(files.length, "other configuration file") + " not compared"), list);
     return group;
-}
-
-// The file edited last: the folder's configuration as it stands.
-function newestEdit(files) {
-    return files.reduce((newest, f) => f.last_config_change > newest.last_config_change ? f : newest);
 }
 
 // "4 code commits", "4+ code commits" when not every commit could be checked, or
@@ -279,7 +252,7 @@ function codeFolderBlock(group) {
 function codeFileList(files) {
     const list = document.createElement("ul");
     list.className = "reference-list";
-    for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+    for (const file of files) {
         const item = document.createElement("li");
         item.className = "reference-row reference-head";
         item.append(pathLink(file), element("span", "last edited " + dateText(file.last_config_change) + " · " +

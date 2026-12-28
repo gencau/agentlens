@@ -19,7 +19,7 @@
     --chart-bar-hover: #0f766e;
     --agent-own: #0d9488;       /* own/shared bar in the agent chips: one hue, dark and light */
     --agent-shared: #9fd3ce;
-    /* One color per type, in TYPE_ORDER (js/shared/types.js): Context, Command, Subagent, Skill,
+    /* One color per type, in TYPE_ORDER (js/shared/files.js): Context, Command, Subagent, Skill,
        Settings, Hook, Rule, MCP. A validated categorical order: neighbors stay apart for
        color-blind readers. 2, 3, 4 and 5 are under 3:1 on white, so a type's color is
        always shown next to its name. */
@@ -1657,9 +1657,13 @@ a.intro-date:hover { color: var(--accent); text-decoration: underline; }
 
 .activity-axis { padding: 4px 4px 0; }
 
+.activity-ticks {
+    font-size: 0.68rem;
+    grid-template-rows: 1lh;
+}
+
 .activity-tick {
     color: var(--muted);
-    font-size: 0.68rem;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }

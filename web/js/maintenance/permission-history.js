@@ -1,11 +1,11 @@
 import { agentList, limitedList } from "../analytics/permissions/lists.js";
-import { ruleMeaning, shortFileName } from "../analytics/permissions/rules.js";
+import { shortFileName } from "../analytics/permissions/rules.js";
 import { getJson } from "../shared/api.js";
 import { dateText } from "../shared/dates.js";
 import { element, note, pathLink, safeLink, textButton } from "../shared/dom.js";
-import { capitalize } from "../shared/formatting.js";
 import { waiting } from "../shared/loading.js";
-import { AGENT_ORDER, scopeNote } from "../shared/types.js";
+import { scopeNote } from "../shared/types.js";
+import { historyAgents, historyDecision, historyForAgent } from "./history-data.js";
 
 // Pin the earlier commit after the first response, including when the server selected it.
 export async function fetchHistory(query, base, signal, update) {
@@ -109,31 +109,6 @@ function historyCommit(repo, commit, withDate) {
     return safeLink("https://github.com/" + repo + "/commit/" + commit.sha, label, "intro-date");
 }
 
-export function historyVerdict(changes) {
-    const broader = changes.some((c) => c.direction === "broader");
-    const narrower = changes.some((c) => c.direction === "narrower");
-    if (broader && narrower) return "Mixed changes to declared access";
-    if (broader) return "Broader declared access";
-    if (narrower) return "Narrower declared access";
-    return changes.length ? "Permission declarations changed" : "No change in comparable permissions";
-}
-
-// Show both directions ahead of changes in coverage, including after filtering.
-export function historyGroups(rows) {
-    const groups = [];
-    for (const [direction, label] of [
-        ["broader", "More permissive"],
-        ["narrower", "Less permissive"],
-        ["added", "Newly covered by a rule"],
-        ["removed", "No longer covered by a rule"],
-        ["changed", "Other changes"],
-    ]) {
-        const changes = rows.filter((c) => c.direction === direction);
-        if (changes.length) groups.push({ label, changes });
-    }
-    return groups;
-}
-
 function historyResult(repo, data) {
     const context = note("Earlier commits come from the history of current permission files. The first option is the oldest available. ");
     context.append(historyCommit(repo, data.base, false), " → ", historyCommit(repo, data.head, false));
@@ -146,7 +121,7 @@ function historyResult(repo, data) {
     }
     const changes = data.changes;
     const view = document.createElement("div");
-    const agents = AGENT_ORDER.filter((a) => changes.some((c) => c.agent === a));
+    const agents = historyAgents(changes);
     const filter = document.createElement("select");
     filter.setAttribute("aria-label", "Filter permission changes by agent");
     filter.appendChild(element("option", "All agents"));
@@ -156,11 +131,11 @@ function historyResult(repo, data) {
     heading.appendChild(title);
     if (agents.length > 1) heading.appendChild(filter);
     function show() {
-        const rows = filter.selectedIndex > 0 ? changes.filter((c) => c.agent === filter.value) : changes;
-        title.textContent = historyVerdict(rows);
+        const { verdict, groups } = historyForAgent(changes, filter.selectedIndex > 0 ? filter.value : null);
+        title.textContent = verdict;
         view.replaceChildren();
-        if (!rows.length) return;
-        for (const { label, changes: group } of historyGroups(rows)) {
+        if (!groups.length) return;
+        for (const { label, changes: group } of groups) {
             const section = element("section", "", "mirror-group");
             section.append(element("h4", label + " (" + group.length + ")", "permission-heading"),
                            limitedList(group, (c) => historyRow(repo, data, c)));
@@ -172,16 +147,6 @@ function historyResult(repo, data) {
     filter.addEventListener("change", show);
     show();
     return [heading, view, context];
-}
-
-export function historyDecision(record) {
-    if (!record) return "No rule";
-    if (record.decision === "listed") return "Only " + record.pattern;
-    const trust = record.status === "needs_trust" ? " after trust" : "";
-    if (record.effect === "availability" && record.pattern === "*") {
-        return (record.decision === "deny" ? "No tools" : record.implicit ? "Inherited tools" : "All tools") + trust;
-    }
-    return capitalize(ruleMeaning(record)) + trust;
 }
 
 function historyRow(repo, data, change) {

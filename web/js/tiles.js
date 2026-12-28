@@ -4,7 +4,7 @@ import { typeColor, typeSwatch } from "./shared/types.js";
 
 // A tile shows either its file list or, after clicking the analytics button in its
 // header, the size and location stats for its type. Both scroll inside the tile.
-export function buildTile(type, typeFiles, stats) {
+export function buildTile({ type, files: typeFiles, stats }) {
     const tile = document.createElement("article");
     tile.className = "tile";
     tile.style.setProperty("--type-color", typeColor(type));   // top border and charts
@@ -20,8 +20,8 @@ export function buildTile(type, typeFiles, stats) {
     // Size and Location side by side when the tile is wide enough, stacked otherwise.
     const statsGrid = document.createElement("div");
     statsGrid.className = "tile-stats-grid";
-    for (const [title, content] of [["Size", sizeContent(stats.size, typeFiles)],
-                                    ["Location", locationContent(stats.location, typeFiles)]]) {
+    for (const [title, content] of [["Size", sizeContent(stats)],
+                                    ["Location", locationContent(stats)]]) {
         const group = document.createElement("section");
         group.append(element("h4", title), content);
         statsGrid.appendChild(group);

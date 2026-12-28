@@ -22,6 +22,7 @@ const LINE_CHART = { height: 170, top: 18, right: 14, bottom: 24, left: 30 };
 // text and lines keep their size when the window is resized.
 // Returns { element, setFile }; onShowAll is called by the legend's "Show all files".
 export function commitChart({ unit, periods }, scope, onShowAll) {
+    const { height, top, right, bottom, left } = LINE_CHART;
     const n = periods.length;
     const unitName = UNIT_NAMES[unit].toLowerCase();
 
@@ -35,7 +36,7 @@ export function commitChart({ unit, periods }, scope, onShowAll) {
     plot.className = "line-plot";
     plot.tabIndex = 0;
     plot.setAttribute("role", "group");
-    const svg = svgElement("svg", { "aria-hidden": "true" });
+    const svg = svgElement("svg", { "aria-hidden": "true", height });
     const tip = element("div", "", "line-tooltip");
     tip.setAttribute("role", "status");
     tip.hidden = true;
@@ -43,7 +44,6 @@ export function commitChart({ unit, periods }, scope, onShowAll) {
     const caption = element("figcaption", "", "chart-caption");
     figure.append(legend, plot, caption);
 
-    const { height, top, right, bottom, left } = LINE_CHART;
     // The axis always fits all files, so it doesn't jump when a file is picked.
     const totalMax = periods.reduce((m, p) => Math.max(m, p.commits), 0);
     const step = tickStep(totalMax);
@@ -60,7 +60,6 @@ export function commitChart({ unit, periods }, scope, onShowAll) {
 
     function draw() {
         svg.setAttribute("width", width);
-        svg.setAttribute("height", height);
         svg.setAttribute("viewBox", "0 0 " + width + " " + height);
         svg.replaceChildren();
 

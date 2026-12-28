@@ -1,22 +1,17 @@
 import { activityGrid } from "../charts/activity-grid.js";
 import { commitChart, periodTable } from "../charts/commit-chart.js";
-import { commitPeriods } from "../shared/dates.js";
 import { element, note } from "../shared/dom.js";
-import { NUMBER, isObject, plural } from "../shared/formatting.js";
-import { groupByType, typeColor, typeSwatch } from "../shared/types.js";
+import { NUMBER, plural } from "../shared/formatting.js";
+import { typeColor, typeSwatch } from "../shared/types.js";
+import { commitSelection } from "./commit-data.js";
 
-export function commitsPanel(commits, byFile, maintenanceFiles) {
-    // A file added after the analysis has no type yet: it goes under "Other".
-    for (const f of byFile) f.type = maintenanceFiles.get(f.path)?.type || "Other";
-    // Every type's chart starts at the repository's first commit, so they can be compared.
-    const from = Math.min(...commits.map((c) => c.date.getTime()));
-
+export function commitsPanel(history) {
+    const { byFile, types } = history;
     const view = document.createElement("div");
     view.className = "maintenance-view";
-    const showType = (type) => view.replaceChildren(...maintenanceView(commits, byFile, type, from));
+    const showType = (type) => view.replaceChildren(...maintenanceView(commitSelection(history, type)));
 
     const panel = document.createElement("div");
-    const types = groupByType(byFile).map(([type, files]) => [type, files.length]);
     if (types.length > 1) panel.appendChild(typeFilter(types, byFile.length, showType));
     panel.appendChild(view);
     showType(null);
@@ -55,30 +50,16 @@ function typeFilter(types, total, onChange) {
 // activity grid (which is also the file list, with each file's total) and the chart
 // as a table, all counting only those files. Picking a file in the grid shows that
 // file in the chart and its table; picking it again, or "Show all ...", goes back.
-function maintenanceView(allCommits, allFiles, type, from) {
-    // Most commits first.
-    const files = allFiles.filter((f) => type === null || f.type === type)
-        .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path));
-    const inView = new Set(files.map((f) => f.path));
-
-    // Each commit, keeping only the files in view; commits that changed none of them drop out.
-    const commits = [];
-    for (const commit of allCommits) {
-        const paths = commit.paths.filter((p) => inView.has(p));
-        if (paths.length > 0) commits.push({ date: commit.date, paths });
-    }
-
+function maintenanceView({ type, count, files, changes, series }) {
     // The chart is drawn in the type's color, or the usual teal for all files.
     const scope = type === null ? { subject: "agent configuration files", all: "all files", color: "var(--chart-bar)" }
                                 : { subject: type + " files", all: "all " + type + " files", color: typeColor(type) };
-    if (commits.length === 0) {
+    if (count === 0) {
         return [note("No commits found for the " + plural(files.length, type === null ? "file" : type + " file") + ".")];
     }
 
-    const changes = commits.reduce((sum, c) => sum + c.paths.length, 0);
-    const summary = note(plural(commits.length, "commit") + " changed " + scope.subject + " (" +
+    const summary = note(plural(count, "commit") + " changed " + scope.subject + " (" +
                          plural(changes, "file change") + ").");
-    const periods = commitPeriods(commits, from);
 
     let selected = null;   // path of the file shown in the chart, null for all files in view
     const select = (path) => {
@@ -87,35 +68,9 @@ function maintenanceView(allCommits, allFiles, type, from) {
         grid.setFile(selected);
         table.setFile(selected);
     };
-    const chart = commitChart(periods, scope, () => select(null));
-    const grid = activityGrid(periods, files, select, /*showTypes=*/type === null);
-    const table = periodTable(periods, scope);
+    const chart = commitChart(series, scope, () => select(null));
+    const grid = activityGrid(series, files, select, /*showTypes=*/type === null);
+    const table = periodTable(series, scope);
 
     return [summary, chart.element, grid.element, table.element];
-}
-
-// commits: one entry per commit ({ date, paths }), so a commit that changed several
-// files counts once. byFile: per file, its commit count and latest commit date.
-export function readCommits(data) {
-    const bySha = new Map();
-    const byFile = [];
-    const files = isObject(data.files) ? data.files : {};
-    for (const [path, file] of Object.entries(files)) {
-        const list = isObject(file) && Array.isArray(file.commits) ? file.commits : [];
-        let count = 0;
-        let last = null;
-        for (const commit of list) {
-            if (!isObject(commit) || typeof commit.sha !== "string") continue;
-            const date = new Date(commit.date);
-            if (Number.isNaN(date.getTime())) continue;
-
-            count++;
-            if (!last || date > last) last = date;
-            const seen = bySha.get(commit.sha);
-            if (seen) seen.paths.push(path);
-            else bySha.set(commit.sha, { date, paths: [path] });
-        }
-        byFile.push({ path, count, last, complete: isObject(file) && file.complete === true });
-    }
-    return { commits: [...bySha.values()], byFile };
 }

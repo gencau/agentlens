@@ -16,10 +16,14 @@ export function dateText(iso) {
 // line drops to zero instead of jumping over them. Each period also counts commits
 // per file (files: path -> count) for the activity grid and a selected file's line.
 // from (a time in ms), if given, is where the periods start instead of the first commit.
-export function commitPeriods(commits, from) {
-    const dates = commits.map((c) => c.date.getTime());
-    const first = from === undefined ? Math.min(...dates) : from;
-    const end = Math.max(Date.now(), ...dates);
+export function commitPeriods(commits, from, now = Date.now()) {
+    let first = from ?? Infinity;
+    let end = now;
+    for (const commit of commits) {
+        const time = commit.date.getTime();
+        if (from === undefined) first = Math.min(first, time);
+        end = Math.max(end, time);
+    }
     const days = (end - first) / DAY_MS;
     const unit = days <= 45 ? "day" : days <= 400 ? "week" : "month";
 

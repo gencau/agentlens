@@ -1,11 +1,9 @@
 import { buildAnalytics } from "./analytics/analytics.js";
-import { typeAnalytics } from "./analytics/overview.js";
+import { overviewData } from "./analytics/overview-data.js";
 import { buildMaintenance } from "./maintenance/maintenance.js";
 import { analysisApi, getJson } from "./shared/api.js";
 import { element, textButton } from "./shared/dom.js";
-import { isObject } from "./shared/formatting.js";
 import { scanProgress, waiting } from "./shared/loading.js";
-import { groupByType } from "./shared/types.js";
 import { buildSummary } from "./summary.js";
 import { buildTile } from "./tiles.js";
 
@@ -81,13 +79,12 @@ async function continueAnalysis(results, data, run, notice) {
 function showResults(results, data, run) {
     const api = analysisApi(data);
     const files = data.files || [];
-    const groups = groupByType(files);
-    const analytics = isObject(data.analytics) ? data.analytics : {};
+    const overview = overviewData(data.analytics, files);
     const refresh = run.cards.length > 0;
     const [previousAnalytics, previousMaintenance] = run.cards;
     for (const card of run.cards) card.dispose();
     run.cards = [
-        buildAnalytics(api, analytics, files, groups, previousAnalytics?.state),
+        buildAnalytics(api, overview, previousAnalytics?.state),
         buildMaintenance(api, files, previousMaintenance?.state),
     ];
     const children = [buildSummary(data, files, run.cards.map((card) => card.toggle))];
@@ -107,9 +104,7 @@ function showResults(results, data, run) {
     } else {
         const tiles = document.createElement("div");
         tiles.className = "tiles";
-        for (const [type, typeFiles] of groups) {
-            tiles.appendChild(buildTile(type, typeFiles, typeAnalytics(analytics, type)));
-        }
+        for (const tile of overview.tiles) tiles.appendChild(buildTile(tile));
         children.push(tiles);
     }
 

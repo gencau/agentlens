@@ -1,5 +1,5 @@
+import { AGENT_ORDER } from "../../shared/files.js";
 import { isObject } from "../../shared/formatting.js";
-import { AGENT_ORDER } from "../../shared/types.js";
 
 // A decision as a table cell says it.
 export const DECISION_WORDS = { deny: "denied", ask: "asks first", allow: "allowed" };

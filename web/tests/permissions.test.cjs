@@ -2,7 +2,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { decisionFindings, inheritedFindings, sharedFileFindings } = require("../js/analytics/permissions/findings.js");
-const { historyDecision, historyGroups, historyVerdict } = require("../js/maintenance/permission-history.js");
+const { permissionData } = require("../js/analytics/permissions/permission-data.js");
+const { historyDecision, historyGroups, historyVerdict } = require("../js/maintenance/history-data.js");
 
 const agents = ["Claude", "Cursor"];
 const inherited = {
@@ -109,4 +110,56 @@ test("history labels missing decisions, inheritance and trust separately", () =>
     assert.equal(historyDecision(empty), "No tools");
     assert.equal(historyDecision(inherited), "Inherited tools");
     assert.equal(historyDecision({decision: "allow", status: "needs_trust"}), "Allowed after trust");
+});
+
+test("the matrix uses the strictest applicable decision and its trust condition", () => {
+    const allow = { source: "settings", scope: "agent", effect: "permission", pattern: "Bash", subjects: ["*"],
+                    applies_to: agents, decision: "allow" };
+    const deny = { ...allow, applies_to: ["Claude"], decision: "deny", status: "needs_trust" };
+    const report = permissionData({
+        agents, files: [{ path: allow.source }], rules: [allow, deny],
+        comparisons: [{ target: "shell", subject: "*", rules: [0, 1] }],
+        conflicts: [{ agents: ["Claude"], stricter: 1, covered: 0 }],
+    });
+    const section = report.sections[0];
+    assert.equal(section.title, "Denied");
+    const row = section.rows[0];
+    assert.equal(row.differs, true);
+    assert.equal(row.cells.get("Claude").decision, "deny");
+    assert.equal(row.cells.get("Claude").trust, true);
+    assert.equal(row.cells.get("Cursor").decision, "allow");
+    assert.equal(report.conflicts[0].covered, allow);
+    assert.equal(report.conflicts[0].stricter, deny);
+});
+
+test("allowed subjects merge only when action, agent decisions and trust match", () => {
+    const rules = ["a", "b", "c", "d"].map((pattern) => ({
+        source: "settings", scope: "agent", effect: "permission", applies_to: agents,
+        decision: "allow", pattern, status: pattern === "c" ? "needs_trust" : "active",
+    }));
+    const comparisons = rules.map((rule, i) => ({
+        target: "file", action: i === 3 ? "read" : "write", subject: rule.pattern, rules: [i],
+    }));
+    const report = permissionData({ agents, files: [{ path: "settings" }], rules, comparisons });
+    assert.deepEqual(report.sections[0].rows.map((row) => row.subject), ["a", "c", "d"]);
+    assert.equal(report.sections[0].rows[0].more, 1);
+    assert.equal(report.sections[0].rows[0].differs, false);
+});
+
+test("disabled hooks agree across findings and the matrix without changing the API reply", () => {
+    const hook = Object.freeze({ source: "settings", scope: "agent", applies_to: agents,
+                                event: "PreToolUse", run: "check", status: "needs_trust" });
+    const mode = { source: "settings", scope: "agent", applies_to: ["Claude"], key: "disableAllHooks", value: "true" };
+    const report = permissionData({
+        agents, files: [{ path: "a" }, { path: "settings", unread: ["x", null] }],
+        hooks: [hook], modes: [mode],
+    });
+    const hooks = report.sections.find((section) => section.kind === "hook");
+    assert.equal(hooks.rows[0].cells.get("Claude").text, "turned off");
+    assert.equal(hooks.rows[0].cells.get("Cursor").trust, true);
+    const trust = report.findings.find((section) => section.title === "Requires trust");
+    assert.deepEqual(trust.rows.map((row) => row.agent), ["Cursor"]);
+    assert.equal(report.withProblems, 1);
+    assert.deepEqual(report.files[0].unread, ["x"]);
+    assert.equal(hook.disabled_for, undefined);
 });

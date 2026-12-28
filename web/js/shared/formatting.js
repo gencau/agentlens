@@ -30,8 +30,6 @@ export function plural(n, word) {
     return n + " " + word + (n === 1 ? "" : "s");
 }
 
-// textContent (not innerHTML) so repo and file names are never interpreted as HTML.
-
 // A repo path as seen from a group's folder: "packages/web/AGENTS.md" from "packages/web"
 // is "AGENTS.md". Paths outside the folder stay whole.
 export function fromFolder(folder, path) {

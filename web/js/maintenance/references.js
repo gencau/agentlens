@@ -4,6 +4,7 @@ import { element, note, pathLink, safeLink, statusIcon } from "../shared/dom.js"
 import { isObject, plural } from "../shared/formatting.js";
 import { lazyPanel } from "../shared/panels.js";
 import { scopeNote } from "../shared/types.js";
+import { referenceData } from "./reference-data.js";
 
 // GET /api/references?repo=owner/repo&sha=<commit> (handleReferences in agentlens_server/handlers/references_handler.cpp):
 //   { "complete": bool, "tree_complete": bool,
@@ -18,80 +19,58 @@ import { scopeNote } from "../shared/types.js";
 // or renamed it. Fetched the first time the tab shows, each time the card opens (the server
 // caches it).
 
-const BROKEN_STATUSES = ["missing", "moved", "no_match"];
-
 const REFERENCE_KIND = { path: "Path", import: "Import", link: "Link", glob: "Rule glob", pattern: "Pattern" };
 
 export function referencesPanel({ repo, query }) {
     return lazyPanel("references", "Reading the configuration files of " + repo + "… The first time can take a while.",
-        (signal) => getJson("/api/references?" + query, signal), (data) => referencesContent(data, repo));
-}
-
-function referencesOf(file) {
-    return Array.isArray(file.references) ? file.references.filter((r) => isObject(r) && typeof r.text === "string") : [];
-}
-
-function brokenCount(file) {
-    return referencesOf(file).filter((r) => BROKEN_STATUSES.includes(r.status)).length;
+        (signal) => getJson("/api/references?" + query, signal), (data) => referencesContent(referenceData(data), repo));
 }
 
 // An explanation, then one block per file with broken references (most first), then the
 // other files in one list that opens.
-function referencesContent(data, repo) {
-    const files = Array.isArray(data.files) ? data.files.filter((f) => isObject(f) && typeof f.path === "string") : [];
-    if (files.length === 0) return [note("No Markdown configuration file to read.")];
+function referencesContent({ broken, others, partialTree, incomplete }, repo) {
+    if (!broken.length && !others.length) return [note("No Markdown configuration file to read.")];
 
     const content = [scopeNote("Markdown files of every type",
                                "Settings, hooks, MCP and other files not written in Markdown aren't read."),
                      note("Paths, links, imports and globs written in the configuration files, checked against " +
                           "the repository's files. Code blocks and example paths are skipped.")];
-    if (data.tree_complete === false) {
+    if (partialTree) {
         content.push(note("GitHub cut the list of files short, so only the references that were found are sure."));
-    } else if (data.complete === false) {
+    } else if (incomplete) {
         content.push(note("Not everything could be checked. Reload to try again."));
     }
 
-    // Missing files first: the serious case. Then the most broken references.
-    const missing = (file) => referencesOf(file).filter((r) => r.status === "missing").length;
-    const broken = files.filter((f) => brokenCount(f) > 0)
-                        .sort((a, b) => missing(b) - missing(a) || brokenCount(b) - brokenCount(a) ||
-                                        a.path.localeCompare(b.path));
-    const others = files.filter((f) => brokenCount(f) === 0);
     if (broken.length === 0) content.push(note("No broken reference: every path that could be checked is there."));
-    for (const file of broken) content.push(referenceFileBlock(file, repo));
+    for (const entry of broken) content.push(referenceFileBlock(entry, repo));
     if (others.length > 0) content.push(otherReferenceFiles(others, broken.length > 0));
     return content;
 }
 
-function referenceFileBlock(file, repo) {
+function referenceFileBlock(entry, repo) {
+    const { file, problems } = entry;
     // Same frame as the mirrored files' blocks.
     const block = document.createElement("div");
     block.className = "mirror-group";
 
     const head = document.createElement("div");
     head.className = "mirror-head reference-head";
-    head.append(pathLink(file), referenceBadge(file));
+    head.append(pathLink(file), referenceBadge(entry));
     block.appendChild(head);
 
     const list = document.createElement("ul");
     list.className = "reference-list";
-    for (const ref of referencesOf(file).filter((r) => BROKEN_STATUSES.includes(r.status))) {
+    for (const ref of problems) {
         list.appendChild(referenceItem(ref, file, repo));
     }
     block.appendChild(list);
-    block.append(...referenceGroups(file));
+    block.append(...referenceGroups(entry));
     return block;
 }
 
 // Icon and words, never color alone: "2 missing · 1 moved · 1 matching no file".
 // The icon is for the worst kind: missing files are the serious case.
-function referenceBadge(file) {
-    const refs = referencesOf(file);
-    const count = (status) => refs.filter((r) => r.status === status).length;
-    const missing = count("missing");
-    const moved = count("moved");
-    const noMatch = count("no_match");
-
+function referenceBadge({ missing, moved, noMatch }) {
     const parts = [];
     const hints = [];
     if (missing > 0) {
@@ -173,17 +152,14 @@ function referenceCommit(sha, repo) {
 
 // The references that aren't broken, in two closed groups: the ones found, then the ones
 // that can't be checked (kept apart: they say nothing about this repository).
-function referenceGroups(file) {
-    const refs = referencesOf(file);
-    if (refs.length === 0) return [note("No references to files.")];
+function referenceGroups({ count, found, unknown }) {
+    if (!count) return [note("No references to files.")];
 
     const groups = [];
-    const found = refs.filter((r) => r.status === "found");
     if (found.length > 0) {
         groups.push(referenceGroup(found.length + " found", found,
             (r) => r.found && r.found !== r.text ? "found at " + r.found : "found"));
     }
-    const unknown = refs.filter((r) => r.status === "unknown");
     if (unknown.length > 0) {
         const group = referenceGroup(plural(unknown.length, "reference") + " that can't be checked", unknown,
                                      () => "not found");
@@ -220,13 +196,13 @@ function otherReferenceFiles(files, afterBroken) {
     details.className = "chart-data";
     const label = plural(files.length, (afterBroken ? "other " : "") + "file") + " with no broken reference";
     details.appendChild(element("summary", label));
-    for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+    for (const entry of files) {
         const block = document.createElement("div");
         block.className = "mirror-group";
         const head = document.createElement("div");
         head.className = "mirror-head reference-head";
-        head.appendChild(pathLink(file));
-        block.append(head, ...referenceGroups(file));
+        head.appendChild(pathLink(entry.file));
+        block.append(head, ...referenceGroups(entry));
         details.appendChild(block);
     }
     return details;
