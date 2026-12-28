@@ -8,14 +8,20 @@ const FULL_MONTH = new Intl.DateTimeFormat(undefined, { year: "numeric", month: 
 // "Mar 2, 2025" from an ISO 8601 date, "an unknown date" if there is none.
 export function dateText(iso) {
     const date = new Date(iso);
-    return iso && !isNaN(date) ? FULL_DATE.format(date) : "an unknown date";
+    return iso && Number.isFinite(date.getTime()) ? FULL_DATE.format(date) : "an unknown date";
 }
+
+/** @typedef {{ date: Date, paths: string[] }} CommitActivity */
 
 // Commits per day, week or month (whichever gives a readable number of points),
 // from the first commit up to today. Periods without commits are kept as 0, so the
 // line drops to zero instead of jumping over them. Each period also counts commits
 // per file (files: path -> count) for the activity grid and a selected file's line.
 // from (a time in ms), if given, is where the periods start instead of the first commit.
+/**
+ * @param {CommitActivity[]} commits
+ * @param {number} [from]
+ */
 export function commitPeriods(commits, from, now = Date.now()) {
     let first = from ?? Infinity;
     let end = now;

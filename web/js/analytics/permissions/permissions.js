@@ -15,6 +15,7 @@ export function permissionsPanel({ repo, query }) {
 
 // The scope callout, a caution, findings, the comparison of agents, conflicts, what has no effect,
 // then the files read.
+/** @param {ReturnType<typeof permissionData>} report */
 function permissionsContent(report) {
     const { agents, files, byPath, cut } = report;
     const content = [
@@ -29,7 +30,7 @@ function permissionsContent(report) {
     }
     if (report.incomplete) content.push(note("Some files couldn't be read. Reload to try again."));
 
-    if (agents.length === 0) {
+    if (!("findings" in report)) {
         content.push(note("None of these files declares a permission, a mode, a hook or an MCP server."));
     } else {
         content.push(permissionFindings(report.findings, cut, byPath),

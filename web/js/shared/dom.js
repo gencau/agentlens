@@ -1,3 +1,9 @@
+/**
+ * @template {keyof HTMLElementTagNameMap} Tag
+ * @param {Tag} tag
+ * @param {string | null} [text]
+ * @param {string} [className]
+ */
 export function element(tag, text, className) {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -56,6 +62,7 @@ export function statusIcon(kind) {
     return svg;
 }
 
+/** @returns {HTMLElement} */
 export function note(text) {
     return element("p", text, "analytics-note");
 }
@@ -84,14 +91,10 @@ export function pathLink(file) {
 
 // Only GitHub URLs become links; anything else is shown as plain text.
 export function safeLink(url, text, className) {
-    const isGitHub = typeof url === "string" && url.startsWith("https://github.com/");
-    const el = document.createElement(isGitHub ? "a" : "span");
-    if (isGitHub) {
-        el.href = url;
-        el.target = "_blank";
-        el.rel = "noopener noreferrer";
-    }
-    if (text) el.textContent = text;
-    if (className) el.className = className;
+    if (typeof url !== "string" || !url.startsWith("https://github.com/")) return element("span", text, className);
+    const el = element("a", text, className);
+    el.href = url;
+    el.target = "_blank";
+    el.rel = "noopener noreferrer";
     return el;
 }

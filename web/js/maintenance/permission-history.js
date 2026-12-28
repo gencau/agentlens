@@ -149,6 +149,7 @@ function historyResult(repo, data) {
     return [heading, view, context];
 }
 
+/** @param {import("./history-data.js").PermissionChange} change */
 function historyRow(repo, data, change) {
     const item = document.createElement("li");
     const details = element("details", "", "history-change");

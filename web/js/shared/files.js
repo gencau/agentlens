@@ -2,8 +2,14 @@
 // Types not listed here still get a tile, after these.
 export const TYPE_ORDER = ["Context", "Command", "Subagent", "Skill", "Settings", "Hook", "Rule", "MCP"];
 
-// Groups files by type in TYPE_ORDER, with paths sorted alphabetically in each group.
+/**
+ * Group files in TYPE_ORDER, with paths sorted alphabetically in each group.
+ * @template {{ path: string, type?: string }} T
+ * @param {T[]} files
+ * @returns {[string, T[]][]}
+ */
 export function groupByType(files) {
+    /** @type {Map<string, T[]>} */
     const groups = new Map();
     for (const file of files) {
         const type = file.type || "Other";

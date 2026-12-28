@@ -37,7 +37,16 @@ function cardShell(id, iconId, titleText, onClose) {
     return card;
 }
 
-// Build a card and its summary button together. Restore an open card after mounting it.
+/** @typedef {{ open: boolean, tab: number }} CardState */
+/** @typedef {() => void | Promise<unknown>} Load */
+/** @typedef {{ label: string, panel: HTMLElement, load?: Load, cancel?: () => void }} Tab */
+
+/**
+ * Build a card and its summary button together. Restore an open card after mounting it.
+ * @param {string} id
+ * @param {string} label
+ * @param {{ title?: string, previous?: CardState, onOpen: Load, onClose?: () => void }} options
+ */
 export function createCard(id, label, { title = label, previous, onOpen, onClose }) {
     const state = { open: previous?.open ?? false, tab: previous?.tab ?? 0 };
     const card = cardShell(id + "-card", "icon-" + id, title, () => {
@@ -62,7 +71,10 @@ export function createCard(id, label, { title = label, previous, onOpen, onClose
     return { element: card, toggle, state, restore };
 }
 
-// Each item has a label, a panel and optional load and cancel functions.
+/**
+ * @param {Tab[]} items
+ * @param {CardState} state
+ */
 export function tabs(id, items, state) {
     const wrap = document.createElement("div");
     const list = document.createElement("div");

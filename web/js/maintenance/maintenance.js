@@ -9,6 +9,7 @@ import { mirrorSection } from "./mirrors.js";
 import { permissionHistoryPanel } from "./permission-history.js";
 import { referencesPanel } from "./references.js";
 
+/** @param {ReturnType<typeof import("../shared/api.js").analysisApi>} api */
 export function buildMaintenance(api, files, previous) {
     const byPath = new Map(files.map((file) => [file.path, file]));
     const card = createCard("maintenance", "Maintenance", {
@@ -42,6 +43,7 @@ export function buildMaintenance(api, files, previous) {
 }
 
 // Notes about missing history, then the maintenance tabs.
+/** @param {import("../shared/api.js").CommitResponse} data */
 function maintenanceContent(data, api, byPath) {
     const history = readCommits(data, byPath);
     const { commits, byFile } = history;

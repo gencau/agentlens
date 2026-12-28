@@ -20,8 +20,8 @@ export function buildTile({ type, files: typeFiles, stats }) {
     // Size and Location side by side when the tile is wide enough, stacked otherwise.
     const statsGrid = document.createElement("div");
     statsGrid.className = "tile-stats-grid";
-    for (const [title, content] of [["Size", sizeContent(stats)],
-                                    ["Location", locationContent(stats)]]) {
+    const sections = { Size: sizeContent(stats), Location: locationContent(stats) };
+    for (const [title, content] of Object.entries(sections)) {
         const group = document.createElement("section");
         group.append(element("h4", title), content);
         statsGrid.appendChild(group);

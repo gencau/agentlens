@@ -1,7 +1,12 @@
 import { element } from "./dom.js";
 import { waiting } from "./loading.js";
 
-// Load on first selection. Only a newly rendered result returns true.
+/**
+ * Load on first selection. Only a newly rendered result returns true.
+ * @template T
+ * @param {(signal: AbortSignal) => Promise<T>} request
+ * @param {(data: T) => Node[]} render
+ */
 export function lazyPanel(className, message, request, render) {
     const panel = element("div", "", className);
     let current = null;

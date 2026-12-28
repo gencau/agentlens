@@ -3,6 +3,7 @@ import { lazyPanel } from "../shared/panels.js";
 import { typeColor, typeSwatch } from "../shared/types.js";
 import { timelineData } from "./timeline-data.js";
 
+/** @param {ReturnType<typeof import("../shared/api.js").analysisApi>} api */
 export function timelinePanel({ repo, branch, getCommits }) {
     return lazyPanel("introductions", "Loading commits for " + repo + "…", getCommits,
         (data) => introductionsContent(timelineData(data), repo, branch));
@@ -11,6 +12,7 @@ export function timelinePanel({ repo, branch, getCommits }) {
 function introductionsContent(timeline, repo, branch) {
     if (!timeline.rows.length) return [note("No commits found for the configuration files.")];
 
+    /** @type {HTMLElement[]} */
     const content = [timelineChart(timeline, repo)];
     if (timeline.incomplete) {
         content.push(note("Some history was cut off: a dashed line means the type may be older than shown."));
@@ -21,6 +23,7 @@ function introductionsContent(timeline, repo, branch) {
 }
 
 // One row per type and an axis shared by all rows.
+/** @param {ReturnType<typeof timelineData>} timeline */
 function timelineChart({ rows, ticks }, repo) {
     const chart = document.createElement("ol");
     chart.className = "timeline";

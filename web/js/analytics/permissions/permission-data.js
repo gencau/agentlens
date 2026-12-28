@@ -3,20 +3,26 @@ import { comparisonSections } from "./comparison-data.js";
 import { findingSections } from "./findings.js";
 import { agentNamesIn, appliesTo, recordsWith, ruleMeaning } from "./rules.js";
 
-// Reads /api/permissions, as written by agentlens_server/handlers/permissions_handler.cpp
-// and agentlens_core/analytics/permissions*.cpp (to_json):
-//   rules:   [{ source, dialect, applies_to, scope, key, decision, effect, target, pattern,
-//               implicit, status, note, action, subjects }]
-//   modes:   [{ source, dialect, applies_to, scope, key, value, status, note }]
-//   hooks:   [{ source, dialect, applies_to, scope, event, matcher, condition, run, status }]
-//   servers: [{ source, dialect, applies_to, scope, name, remote, run, status, note,
-//               disabled_for, disabled_by }]
-//   agents, conflicts: [{ stricter, covered, agents, sole_for }], conflicts_cut,
-//   broad_grants: [{ rule, agents, exceptions }],
-//   comparisons: [{ target, subject, action, denied, asked, allowed, none, differs, rules }],
-//   file_differences: [{ source, groups: [{ agents, rules }] }]   (rules: indexes in rules)
-//   files:   [{ path, link, type, written_for, read, too_large, ok, unread }]
-//   files_read, complete
+/**
+ * /api/permissions uses indexes into rules for conflicts, grants, comparisons and file differences.
+ * @typedef {import("./rules.js").Declaration} Declaration
+ * @typedef {Declaration & { key: string, value: string, note: string }} Mode
+ * @typedef {Declaration & { event: string, matcher: string, condition: string, run: string }} Hook
+ * @typedef {{ disabled_for: string[], disabled_by: string[] }} Disabled
+ * @typedef {Declaration & Disabled & { name: string, remote: boolean, run: string, note: string }} Server
+ * @typedef {{ target: string, subject: string, action: string, denied: string[], asked: string[],
+ *             allowed: string[], none: string[], differs: boolean, rules: number[] }} Comparison
+ * @typedef {{ agents: string[], rules: import("./rules.js").Rule[], modes: Mode[], hooks: Hook[],
+ *             servers: Server[], comparisons: Comparison[] }} PermissionRecords
+ * @typedef {{ path: string, link: string, type: string, written_for: string, read: boolean,
+ *             too_large?: boolean, ok?: boolean, unread?: string[] }} PermissionFile
+ * @typedef {PermissionRecords & { files: PermissionFile[], complete: boolean, conflicts_cut: boolean,
+ *             conflicts: { stricter: number, covered: number, agents: string[], sole_for: string[] }[],
+ *             broad_grants: { rule: number, agents: string[], exceptions: number[] }[],
+ *             file_differences: { source: string, groups: { agents: string[], rules: number[] }[] }[] }} Permissions
+ */
+
+/** @param {Permissions} data */
 export function permissionData(data) {
     const rules = recordsWith(data.rules, "pattern");
     const modes = recordsWith(data.modes, "key");
@@ -36,24 +42,28 @@ export function permissionData(data) {
         agents, files, byPath, withProblems: files.filter((file) => file.problem).length,
         incomplete: data.complete === false, cut: data.conflicts_cut === true,
     };
-    if (!agents.length || !files.length) return report;
+    if (!agents.length || !files.length) return { ...report };
 
     const records = { agents, rules, modes, hooks, servers, comparisons: data.comparisons };
     const conflicts = Array.isArray(data.conflicts) ? data.conflicts.filter(isObject) : [];
-    report.findings = findingSections(records, conflicts, data.broad_grants, data.file_differences);
-    report.sections = comparisonSections(records);
-    report.conflicts = conflicts.filter((c) => rules[c.stricter] !== undefined && rules[c.covered] !== undefined)
-        .map((c) => ({ stricter: rules[c.stricter], covered: rules[c.covered], agents: agentNamesIn(c.agents) }));
-    report.ignored = ignoredRecords(records);
-    return report;
+    return {
+        ...report,
+        findings: findingSections(records, conflicts, data.broad_grants, data.file_differences),
+        sections: comparisonSections(records),
+        conflicts: conflicts.filter((c) => rules[c.stricter] !== undefined && rules[c.covered] !== undefined)
+            .map((c) => ({ stricter: rules[c.stricter], covered: rules[c.covered], agents: agentNamesIn(c.agents) })),
+        ignored: ignoredRecords(records),
+    };
 }
 
+/** @param {PermissionFile} file */
 function permissionFile(file) {
     const unread = Array.isArray(file.unread) ? file.unread.filter((line) => typeof line === "string") : [];
     const problem = file.too_large === true || file.read === false || file.ok === false || unread.length > 0;
     return { ...file, unread, problem };
 }
 
+/** @param {PermissionRecords} records */
 function ignoredRecords({ rules, modes, hooks, servers }) {
     return [
         ...rules.map((r) => ({ label: ruleMeaning(r), text: r.pattern, record: r })),

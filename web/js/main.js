@@ -2,8 +2,8 @@ import { createAnalyzer } from "./analysis.js";
 import { setupSuggestions } from "./suggestions.js";
 
 const form = document.getElementById("analyze-form");
-const input = document.getElementById("repo");
-const button = document.getElementById("analyze-button");
+const input = /** @type {HTMLInputElement} */ (document.getElementById("repo"));
+const button = /** @type {HTMLButtonElement} */ (document.getElementById("analyze-button"));
 const results = document.getElementById("results");
 const suggestions = document.getElementById("repo-suggestions");
 const hint = document.getElementById("repo-hint");

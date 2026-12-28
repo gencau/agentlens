@@ -4,6 +4,8 @@ import {
     rulesAt, shortFileName, subjectsOfRule, toolSet, toolWord,
 } from "./rules.js";
 
+/** @typedef {import("./permission-data.js").Permissions} Permissions */
+
 // The grant's reach, before narrower rules are applied.
 function grantReach(rule) {
     const subjects = subjectsOfRule(rule);
@@ -92,6 +94,10 @@ function inheritanceReason(rule, agent) {
     return "no tool list specified";
 }
 
+/**
+ * @param {Permissions["rules"]} rules
+ * @param {Permissions["modes"]} modes
+ */
 export function inheritedFindings(agent, rules, modes, covered) {
     const tools = rules.filter((r) => r.scope === "subagent" && r.effect === "availability" &&
                                       r.status !== "no_effect" && appliesTo(r, agent));
@@ -124,6 +130,10 @@ export function inheritedFindings(agent, rules, modes, covered) {
 }
 
 // Compare the tool sets themselves. Different records can both mean every tool.
+/**
+ * @param {Permissions["file_differences"]} differences
+ * @param {Permissions["rules"]} rules
+ */
 export function sharedFileFindings(agents, differences, rules) {
     const findings = [];
     for (const file of recordsWith(differences, "source")) {
@@ -156,6 +166,10 @@ export function sharedFileFindings(agents, differences, rules) {
 }
 
 // A missing rule leaves the decision open. Only compare explicit decisions here.
+/**
+ * @param {Permissions["comparisons"]} comparisons
+ * @param {Permissions["rules"]} rules
+ */
 export function decisionFindings(agents, comparisons, rules) {
     const findings = [];
     for (const comparison of recordsWith(comparisons, "subject")) {
@@ -186,6 +200,12 @@ export function decisionFindings(agents, comparisons, rules) {
     return findings;
 }
 
+/**
+ * @param {import("./permission-data.js").PermissionRecords} records
+ * @param {Permissions["conflicts"]} conflicts
+ * @param {Permissions["broad_grants"]} broadGrants
+ * @param {Permissions["file_differences"]} differences
+ */
 export function findingSections(records, conflicts, broadGrants, differences) {
     const { agents, rules, modes, hooks, servers, comparisons } = records;
     const grants = Array.isArray(broadGrants) ? broadGrants.filter(isObject) : [];

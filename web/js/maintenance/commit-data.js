@@ -2,10 +2,15 @@ import { commitPeriods } from "../shared/dates.js";
 import { groupByType } from "../shared/files.js";
 import { isObject } from "../shared/formatting.js";
 
-// commits: one entry per commit ({ date, paths }), so a commit that changed several
-// files counts once. byFile: per file, its commit count and latest commit date.
+/**
+ * Count each commit once overall and once per changed file.
+ * @param {Pick<import("../shared/api.js").CommitResponse, "files">} data
+ * @param {ReadonlyMap<string, { type: string }>} byPath
+ */
 export function readCommits(data, byPath) {
+    /** @type {Map<string, import("../shared/dates.js").CommitActivity>} */
     const bySha = new Map();
+    /** @type {{ path: string, type: string, count: number, last: Date | null, complete: boolean }[]} */
     const byFile = [];
     let from;
     let interrupted = false;
@@ -32,11 +37,16 @@ export function readCommits(data, byPath) {
         const type = byPath.get(path)?.type || "Other";
         byFile.push({ path, type, count, last, complete: isObject(file) && file.complete === true });
     }
+    /** @type {[string, number][]} */
     const types = groupByType(byFile).map(([type, files]) => [type, files.length]);
     return { commits: [...bySha.values()], byFile, types, from, interrupted };
 }
 
-// Keep only changed paths in the selected type. A commit can touch several files.
+/**
+ * Keep only changed paths in the selected type, or all paths for null.
+ * @param {ReturnType<typeof readCommits>} history
+ * @param {string | null} type
+ */
 export function commitSelection({ commits: allCommits, byFile, from }, type, now = Date.now()) {
     // Most commits first.
     const files = byFile.filter((f) => type === null || f.type === type)
@@ -44,6 +54,7 @@ export function commitSelection({ commits: allCommits, byFile, from }, type, now
     const inView = new Set(files.map((f) => f.path));
 
     // Each commit, keeping only the files in view; commits that changed none of them drop out.
+    /** @type {import("../shared/dates.js").CommitActivity[]} */
     const commits = [];
     for (const commit of allCommits) {
         const paths = commit.paths.filter((p) => inView.has(p));

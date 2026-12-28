@@ -5,8 +5,12 @@ import {
 
 export const TRUST_TEXT = "after user trusts the repo";
 
+/** @typedef {import("./rules.js").Decision} Decision */
+
+/** @param {import("./permission-data.js").PermissionRecords} records */
 export function comparisonSections({ agents, rules, modes, hooks, servers, comparisons }) {
     const subjects = subjectRows(agents, rules, comparisons);
+    /** @param {Decision} decision */
     const strict = (decision) => subjects.filter((row) => row.strictest === decision);
     const sections = [];
     function section(title, kind, rows) {
@@ -43,6 +47,7 @@ function toolNameOf(rule) {
 
 // One row per subject the server compared: what each agent decides, from the whole-agent
 // rules written for it and those that cover it, and its strictest decision.
+/** @param {import("./permission-data.js").Comparison[]} comparisons */
 function subjectRows(agents, rules, comparisons) {
     return (Array.isArray(comparisons) ? comparisons : [])
         .filter((c) => isObject(c) && typeof c.subject === "string")
@@ -51,13 +56,19 @@ function subjectRows(agents, rules, comparisons) {
         .map((group) => subjectRow(agents, group));
 }
 
+/** @param {{ rules: import("./rules.js").Rule[], target: string, subject: string, action: string }} group */
 function subjectRow(agents, group) {
     const cells = new Map();
+    /** @type {Decision} */
     let strictest = "allow";
     for (const agent of agents) {
         const own = group.rules.filter((r) => appliesTo(r, agent));
         if (own.length === 0) continue;
-        const decision = own.reduce((d, r) => (STRICTNESS[r.decision] > STRICTNESS[d] ? r.decision : d), "allow");
+        /** @type {Decision} */
+        let decision = "allow";
+        for (const rule of own) {
+            if (STRICTNESS[rule.decision] > STRICTNESS[decision]) decision = rule.decision;
+        }
         const decided = own.filter((r) => r.decision === decision);
         cells.set(agent, { text: DECISION_WORDS[decision], decision,
                            trust: decided.every((r) => r.status === "needs_trust") });

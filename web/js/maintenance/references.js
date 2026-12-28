@@ -132,9 +132,9 @@ function breakageLine(ref, file, repo) {
     const shown = broken.path !== ref.text ? " (" + broken.path + ")" : "";
     line.append((broken.renamed_to ? "Renamed to " + broken.renamed_to : "Deleted") + shown + " in ",
                 referenceCommit(broken.sha, repo), " on " + dateText(broken.date));
-    const brokeAt = new Date(broken.date);
-    const editedAt = new Date(file.last_change);
-    if (!isNaN(brokeAt) && !isNaN(editedAt)) {
+    const brokeAt = new Date(broken.date).getTime();
+    const editedAt = new Date(file.last_change).getTime();
+    if (Number.isFinite(brokeAt) && Number.isFinite(editedAt)) {
         line.append(" · ");
         line.appendChild(editedAt > brokeAt
             ? element("strong", "the file was edited after, on " + dateText(file.last_change))

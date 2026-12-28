@@ -14,6 +14,12 @@ Only `main.js` looks up elements and attaches listeners at startup. Tests can im
 
 Modules named `*-data.js` turn API replies into plain values, arrays and maps. The corresponding view builds the DOM and handles interaction. The data modules can run in Node without a browser or a simulated document. `shared/files.js` handles file grouping, and the permission report also uses `rules.js` and `findings.js` for calculations.
 
+## JavaScript type checking
+
+`web/jsconfig.json` enables type checking for the browser modules in editors such as VS Code. With TypeScript available, run `tsc -p web/jsconfig.json` from the repository root. The check emits no files. The browser and the tests still load the original JavaScript.
+
+Use JSDoc for data shared across modules and values with a limited set of choices. Prefer inference for local calculations. Refer to the producing function with `ReturnType` or derive choices from an existing label map to avoid maintaining a second field list. Strict mode stays off so we can add annotations gradually. The checker cannot verify JSON received at runtime, so keep the response checks.
+
 ## Tests
 
 `web/package.json` marks the browser files as ES modules for Node. The CommonJS tests load them directly with `require()` on Node 20.19 or a newer release that supports loading ES modules this way. There are no packages to install.

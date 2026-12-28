@@ -5,6 +5,7 @@ import { NUMBER, plural } from "../shared/formatting.js";
 import { typeColor, typeSwatch } from "../shared/types.js";
 import { commitSelection } from "./commit-data.js";
 
+/** @param {ReturnType<typeof import("./commit-data.js").readCommits>} history */
 export function commitsPanel(history) {
     const { byFile, types } = history;
     const view = document.createElement("div");
@@ -50,6 +51,7 @@ function typeFilter(types, total, onChange) {
 // activity grid (which is also the file list, with each file's total) and the chart
 // as a table, all counting only those files. Picking a file in the grid shows that
 // file in the chart and its table; picking it again, or "Show all ...", goes back.
+/** @param {ReturnType<typeof commitSelection>} selection */
 function maintenanceView({ type, count, files, changes, series }) {
     // The chart is drawn in the type's color, or the usual teal for all files.
     const scope = type === null ? { subject: "agent configuration files", all: "all files", color: "var(--chart-bar)" }

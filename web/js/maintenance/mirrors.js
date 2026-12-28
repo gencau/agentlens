@@ -3,12 +3,7 @@ import { element, note, pathLink, statusIcon } from "../shared/dom.js";
 import { fromFolder, isCount, plural } from "../shared/formatting.js";
 import { scopeNote } from "../shared/types.js";
 
-// Reads data.mirrors from /api/getcommits, as written by agentlens_server/analytics/drift.cpp:
-//   [{ folder, status, behind, complete, files: [{ path, role, behind, last_change, target }] }]
-// target: only for symlinks, where it points from the repo root ("" if unknown).
-// status: identical, updated_together, drifting, stale, linked. role: copy, symlink, pointer.
-// The hint is the badge's hover text: what the status does (and doesn't) promise.
-
+// The hint is the badge's hover text.
 const MIRROR_STATUS = {
     identical:        { label: "Identical",        icon: "identical",
                         hint: "The copies have the same content, byte for byte." },
@@ -22,10 +17,17 @@ const MIRROR_STATUS = {
                         hint: "Only one real copy: the others are symlinks or small pointers to it." },
 };
 
+/**
+ * Only symlinks have a target, relative to the repo root or empty if unknown.
+ * @typedef {{ path: string, role: "copy" | "symlink" | "pointer", behind: number, last_change: string, target?: string }} MirrorFile
+ * @typedef {{ folder: string, status: keyof typeof MIRROR_STATUS, behind: number, complete: boolean, files: MirrorFile[] }} MirrorGroup
+ */
+
 // One block per folder with mirrored files: the folder, its status (icon and words,
 // never color alone), and each file with how far behind it is. Null when there are none.
 // The tab names it, so no title: an explanation, then one block per folder. A note
 // instead when no folder has two context files.
+/** @param {MirrorGroup[]} groups */
 export function mirrorSection(groups, maintenanceFiles) {
     const section = document.createElement("section");
     section.className = "mirrors";
@@ -41,6 +43,7 @@ export function mirrorSection(groups, maintenanceFiles) {
     return section;
 }
 
+/** @param {MirrorGroup} group */
 function mirrorGroup(group, maintenanceFiles) {
     const block = document.createElement("div");
     block.className = "mirror-group";

@@ -21,6 +21,14 @@ export async function getJson(url, signal) {
     return data;
 }
 
+/**
+ * @typedef {{ sha: string, date: string }} Commit
+ * @typedef {{ commits: Commit[], complete: boolean, status: "complete" | "truncated" | "interrupted" }} FileHistory
+ * @typedef {Commit & { type: string, path: string, complete: boolean }} Introduction
+ * @typedef {{ files: Record<string, FileHistory>, introductions: Introduction[], complete: boolean,
+ *             mirrors: import("../maintenance/mirrors.js").MirrorGroup[] }} CommitResponse
+ */
+
 // Requests for one version of the displayed file list.
 export function analysisApi(data) {
     const repo = data.repository || "";
@@ -29,6 +37,7 @@ export function analysisApi(data) {
     let pending = null;
 
     // Timeline and Maintenance share a pending commit request.
+    /** @returns {Promise<CommitResponse>} */
     function getCommits() {
         if (!pending) {
             pending = getJson("/api/getcommits?" + query).finally(() => {

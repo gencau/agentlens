@@ -1,12 +1,13 @@
 import { FULL_DATE } from "../shared/dates.js";
 import { isObject } from "../shared/formatting.js";
 
-// Reads data.introductions from /api/getcommits, as written by
-// agentlens_server/analytics/introductions.cpp, oldest first:
-//   [{ type, path, sha, date, complete }]
-// complete is false when some history of that type's files is missing: it may be older.
+/**
+ * Introductions arrive oldest first. An incomplete history may have an earlier introduction.
+ * @param {Pick<import("../shared/api.js").CommitResponse, "introductions">} data
+ */
 export function timelineData(data, now = Date.now()) {
     const list = Array.isArray(data.introductions) ? data.introductions : [];
+    /** @type {{ intro: import("../shared/api.js").Introduction, time: number }[]} */
     const entries = [];
     for (const intro of list) {
         if (!isObject(intro) || typeof intro.type !== "string") continue;
