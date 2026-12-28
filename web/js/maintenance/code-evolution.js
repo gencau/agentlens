@@ -8,7 +8,7 @@ import { codeEvolutionData } from "./code-evolution-data.js";
 
 // GET /api/codeevolution?repo=owner/repo&sha=<commit> (handleCodeEvolution in agentlens_server/handlers/code_evolution_handler.cpp):
 //   { "complete": bool,
-//     "files": [{ path, link, folder, globs, last_config_change, code_commits,
+//     "files": [{ path, link, folder, globs, last_config_change, window_start?, window_days?, code_commits,
 //                 source_files (null if unknown), first_code_change, last_code_change, complete,
 //                 cut_off (more commits than are fetched: only the newest were counted) }],
 //     "no_source": [path, ...],
@@ -22,13 +22,15 @@ import { codeEvolutionData } from "./code-evolution-data.js";
 // rules are), shown in a list that opens.
 // Fetched the first time the tab shows, each time the card opens (the server caches it).
 
-// Unfinished work includes progress { sha, remaining, more, rest_remaining?, message?, retry_at? }.
-// A final result can still have complete=false when a history was cut off.
+// Older edits retain their date and have a separate window_start and window_days.
+// Unfinished work includes progress { sha, remaining, more, history_pages, more_history,
+//                                     rest_remaining?, message?, retry_at? }.
 
-// Only continue when the server has saved progress and there are fewer commits left.
+// Continue while the server saves more history pages or reduces the outstanding file lists.
 export async function fetchCodeEvolution(query, sha, signal, update) {
     const url = "/api/codeevolution?" + query;
-    let previous = Infinity;
+    let previousPages = 0;
+    let previousRemaining = Infinity;
     while (!signal.aborted) {
         const data = await getJson(url, signal);
         if (signal.aborted) return;
@@ -37,17 +39,26 @@ export async function fetchCodeEvolution(query, sha, signal, update) {
             throw new Error("The server returned a different commit.");
         }
         if (!progress || progress.more !== true || progress.message || progress.retry_at) return data;
-        if (!Number.isSafeInteger(progress.remaining) || progress.remaining <= 0 || progress.remaining >= previous) {
+        const pages = progress.history_pages ?? 0;
+        const remaining = progress.remaining;
+        if (!Number.isSafeInteger(pages) || pages < previousPages ||
+            !Number.isSafeInteger(remaining) || remaining < 0 ||
+            (remaining === 0 && !progress.more_history) ||
+            (pages === previousPages && remaining >= previousRemaining)) {
             throw new Error("The commit scan stopped making progress.");
         }
-        previous = progress.remaining;
+        previousPages = pages;
+        previousRemaining = remaining;
         update(data);
     }
 }
 
 function evolutionProgress(progress) {
     const parts = [];
-    if (progress.remaining > 0) parts.push(plural(progress.remaining, "commit") + " left to check.");
+    if (progress.more_history) {
+        parts.push(plural(progress.history_pages, "folder history page") + " checked so far.");
+    }
+    if (progress.remaining > 0) parts.push(plural(progress.remaining, "commit") + " awaiting file details.");
     if (Number.isSafeInteger(progress.rest_remaining)) {
         parts.push(NUMBER.format(progress.rest_remaining) + " GitHub REST requests remaining.");
     }
@@ -144,16 +155,16 @@ function codeEvolutionContent({ moved, still, otherTypes, hasNoSource }) {
     }
 
     const content = [scope,
-                     note("Code changes made in each folder after its configuration files were last edited. " +
-                          "A rule with globs only counts the files they match. " +
-                          "Only source files count, bot commits are left out. Scopes are ranked by the largest count for any one file.")];
-    if (moved.length === 0) content.push(note("No source file changed since the configuration files were last edited."));
+                     note("Each count covers source changes after the file’s last edit, within the 365 days ending at the analyzed commit. " +
+                          "Rules with globs count only matching files. " +
+                          "Bot commits are excluded. Scopes are ranked by the largest count for any one file.")];
+    if (moved.length === 0) content.push(note("No source file changed in the periods checked."));
     for (const group of moved) content.push(codeFolderBlock(group));
     if (still.length > 0) {
         const closed = document.createElement("details");
         closed.className = "chart-data";
         closed.appendChild(element("summary", plural(still.length, moved.length > 0 ? "other scope" : "scope") +
-                                              " with no code change since any file was edited"));
+                                              " with no code changes in the periods checked"));
         for (const group of still) closed.appendChild(codeFolderBlock(group));
         content.push(closed);
     }
@@ -187,6 +198,10 @@ function codeCount(file) {
     return file.complete === false || file.cut_off ? file.code_commits + "+ code commits" : plural(file.code_commits, "code commit");
 }
 
+function countWithPeriod(file, period = " since") {
+    return codeCount(file) + (file.window_start ? " in the last " + plural(file.window_days, "day") : period);
+}
+
 function codeFolderBlock(group) {
     const { folder, globs, files, newest, most, pending, cutOff } = group;
     // Same frame as the mirrored files' blocks.
@@ -213,10 +228,11 @@ function codeFolderBlock(group) {
     const badge = document.createElement("span");
     badge.className = "status-badge";
     const where = globs.length > 0 ? "matching " + globs.join(", ") : "in " + (folder ? folder + "/" : "the repository");
-    badge.title = "Commits that changed source files " + where + " after the edit to " + most.path + ".";
+    const start = most.window_start || most.last_config_change;
+    badge.title = "Commits that changed source files " + where + " since " + dateText(start) + " for " + most.path + ".";
     const incomplete = pending || cutOff;
     badge.append(most.code_commits === 0 && incomplete ? "No changes found yet · partial history"
-        : codeCount(most) + (most === newest ? " since the last edit" : " since an earlier edit"));
+        : countWithPeriod(most, most === newest ? " since the last edit" : " since an earlier edit"));
     head.append(title, badge);
     block.appendChild(head);
 
@@ -241,7 +257,7 @@ function codeFolderBlock(group) {
 function editComparison(file) {
     const item = element("li", "", "reference-head");
     item.append(pathLink(file), " · edited " + dateText(file.last_config_change) + " · ",
-                element("strong", codeCount(file).toLowerCase() + " since"));
+                element("strong", countWithPeriod(file).toLowerCase()));
     return item;
 }
 
@@ -249,9 +265,10 @@ function editComparison(file) {
 function changeSummary(file) {
     const changed = isCount(file.source_files) ? plural(file.source_files, "source file") : "source files";
     const since = file.cut_off ? "From " + dateText(file.first_code_change) + " on, "
-                               : "Since " + dateText(file.last_config_change) + ", ";
-    const first = file.cut_off ? "" : " · first " + dateText(file.first_code_change);
-    return element("li", since + plural(file.code_commits, "commit") + " changed " + changed +
+                               : "Since " + dateText(file.window_start || file.last_config_change) + ", ";
+    const first = file.complete === false || file.cut_off ? "" : " · first " + dateText(file.first_code_change);
+    const count = (file.complete === false ? "at least " : "") + plural(file.code_commits, "commit");
+    return element("li", since + count + " changed " + changed +
                           first + " · latest " + dateText(file.last_code_change));
 }
 
@@ -264,7 +281,7 @@ function codeFileList(files) {
         const item = document.createElement("li");
         item.className = "reference-row reference-head";
         item.append(pathLink(file), element("span", "last edited " + dateText(file.last_config_change) + " · " +
-                                                    codeCount(file).toLowerCase() + " since", "mirror-detail"));
+                                                    countWithPeriod(file).toLowerCase(), "mirror-detail"));
         list.appendChild(item);
     }
     if (files.length === 1) return list;

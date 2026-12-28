@@ -1,4 +1,5 @@
 #include "../analytics/code_evolution.h"
+#include "../../utils/time_utils.h"
 
 #include <gtest/gtest.h>
 #include <initializer_list>
@@ -78,7 +79,7 @@ TEST(CodeEvolutionTest, OneScopePerConfigFileWithItsLastChange)
     commits.setFileCommits("packages/web/CLAUDE.md", history({{"c1", MAR}}));
     commits.setFileCommits("packages/api/AGENTS.md", history({}));   // no commits: left out
 
-    std::vector<CodeScope> scopes = findCodeScopes(configs, commits);
+    std::vector<CodeScope> scopes = findCodeScopes(configs, commits, *fromIsoUtc(JUL));
     ASSERT_EQ(scopes.size(), 3);
     // The root first, each file with its own last change.
     EXPECT_EQ(scopes[0].config, ".claude/rules/a.md");
@@ -91,6 +92,65 @@ TEST(CodeEvolutionTest, OneScopePerConfigFileWithItsLastChange)
     EXPECT_EQ(scopes[2].folder, "packages/web");
     EXPECT_EQ(scopes[2].lastConfigChange, MAR);
     EXPECT_TRUE(scopes[0].complete);
+}
+
+TEST(CodeEvolutionTest, SharedFolderCountsFromTheLaterOfTheEditAndTheSnapshotWindow)
+{
+    ConfigFileCollection configs;
+    configs.addConfig(ConfigFile("AGENTS.md", ConfigType::Context, 100));
+    configs.addConfig(ConfigFile("CLAUDE.md", ConfigType::Context, 100));
+    CommitCollection commits;
+    commits.setFileCommits("AGENTS.md", history({{"old", MAR}}));
+    commits.setFileCommits("CLAUDE.md", history({{"recent", JUN}}));
+
+    auto scopes = findCodeScopes(configs, commits, *fromIsoUtc("2026-04-10T10:00:00Z"));
+    ASSERT_EQ(scopes.size(), 2);
+    EXPECT_EQ(scopes[0].since(), APR);
+    EXPECT_EQ(scopes[1].since(), JUN);
+    const FileCommits folder = history({{"a", JUL}, {"recent", JUN}, {"b", MAY}, {"boundary", APR}, {"old", MAR}});
+    for (CodeScope& scope : scopes)
+        countCodeChanges(scope, folder, {}, {"a", "recent", "b", "boundary", "old"});
+
+    const nlohmann::json older = scopes[0];
+    EXPECT_EQ(older.at("last_config_change"), MAR);
+    EXPECT_EQ(older.at("window_start"), APR);
+    EXPECT_EQ(older.at("window_days"), 365);
+    EXPECT_EQ(older.at("code_commits"), 3);
+    EXPECT_EQ(older.at("first_code_change"), MAY);
+    EXPECT_TRUE(scopes[0].complete);
+    EXPECT_EQ(scopes[1].codeCommits, 1);
+    EXPECT_FALSE(nlohmann::json(scopes[1]).contains("window_start"));
+}
+
+TEST(CodeEvolutionTest, WindowSpansExactly365DaysAcrossLeapDay)
+{
+    ConfigFileCollection configs;
+    configs.addConfig(ConfigFile("AGENTS.md", ConfigType::Context, 100));
+    CommitCollection commits;
+    commits.setFileCommits("AGENTS.md", history({{"old", "2023-01-01T00:00:00Z"}}));
+
+    auto scopes = findCodeScopes(configs, commits, *fromIsoUtc("2025-02-28T12:34:56Z"));
+    ASSERT_EQ(scopes.size(), 1);
+    EXPECT_EQ(scopes[0].since(), "2024-02-29T12:34:56Z");
+    countCodeChanges(scopes[0], history({}), {});
+    EXPECT_TRUE(scopes[0].complete);
+    EXPECT_EQ(scopes[0].codeCommits, 0);
+}
+
+TEST(CodeEvolutionTest, MoreFolderPagesLeaveOnlyOlderWindowsPending)
+{
+    const FileCommits partial = history({{"new", JUL}, {"older", MAY}}, FetchStatus::Interrupted);
+    CodeScope older = scopeSinceMarch("");
+    older.windowStart = APR;
+    CodeScope recent = scopeSinceMarch("");
+    recent.lastConfigChange = JUN;
+    countCodeChanges(older, partial, {}, {"new", "older"});
+    countCodeChanges(recent, partial, {}, {"new", "older"});
+    EXPECT_FALSE(older.complete);
+    EXPECT_FALSE(older.cutOff);
+    EXPECT_EQ(older.codeCommits, 2);
+    EXPECT_TRUE(recent.complete);
+    EXPECT_EQ(recent.codeCommits, 1);
 }
 
 // Only context files and rules are compared with the code; the other types are used on
@@ -114,7 +174,7 @@ TEST(CodeEvolutionTest, OnlyContextFilesAndRulesAreCompared)
     for (const ConfigFile& config : configs.getConfigs())
         commits.setFileCommits(config.getPath().string(), history({{"c1", MAR}}));
 
-    std::vector<CodeScope> scopes = findCodeScopes(configs, commits);
+    std::vector<CodeScope> scopes = findCodeScopes(configs, commits, *fromIsoUtc(JUL));
     ASSERT_EQ(scopes.size(), 2);
     EXPECT_EQ(scopes[0].config, ".cursor/rules/db.mdc");
     EXPECT_EQ(scopes[1].config, "CLAUDE.md");

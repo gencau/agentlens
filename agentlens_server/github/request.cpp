@@ -334,59 +334,64 @@ std::tuple<GitHubResponse, std::string> getSymlinkTarget(const std::string& repo
     return getBlobText(repo_string, blobSha);
 }
 
-// Every page of /commits for the given filters, up to MAX_COMMIT_PAGES. An empty path or
-// since is left out of the request: no path is the whole repo, no since is all history.
+// Append one page. A history stays unfinished until GitHub stops advertising a next page.
+static GitHubResponse fetchCommitPage(const std::string& repo, const std::string& sha, const std::string& path,
+                                      const std::string& since, size_t page, bool skipBots, FileCommits& commits)
+{
+    Params params{
+        {"sha", sha},
+        {"per_page", std::to_string(COMMITS_PER_PAGE)},
+        {"page", std::to_string(page)}
+    };
+    if (!path.empty())
+        params.emplace("path", path);
+    if (!since.empty())
+        params.emplace("since", since);
+    auto res = githubGet("/repos/" + repo + "/commits", params);
+
+    GitHubResponse response;
+    if (!isResponseValid(res, response))
+        return response;
+    if (!response.body.is_array())
+        return GitHubResponse::failure(502, "GitHub returned an invalid response.");
+
+    std::vector<GitHubCommit> pageCommits = parseGitHubCommits(response.body, skipBots);
+    commits.commits.insert(commits.commits.end(),
+                           std::make_move_iterator(pageCommits.begin()),
+                           std::make_move_iterator(pageCommits.end()));
+    const bool more = res->get_header_value("Link").find("rel=\"next\"") != std::string::npos;
+    commits.status = more ? FetchStatus::Interrupted : FetchStatus::Complete;
+    response.body = nullptr;
+    return response;
+}
+
+GitHubResponse getFolderCommitPage(const std::string& repo, const std::string& sha, const std::string& folder,
+                                   const std::string& since, size_t page, FileCommits& commits)
+{
+    return fetchCommitPage(repo, sha, folder, since, page, true, commits);
+}
+
+// Configuration histories and individual path lookups stop at MAX_COMMIT_PAGES.
 static std::tuple<GitHubResponse,FileCommits> fetchCommits(const std::string& repo_string, const std::string& sha,
                                                            const std::string& path, const std::string& since,
                                                            bool skipBots)
 {
-    int page = 1;
-
-    GitHubResponse response;
     FileCommits commits;
-    commits.status = FetchStatus::Complete;
-
-    for (; page <= MAX_COMMIT_PAGES; ++page)
+    for (int page = 1; page <= MAX_COMMIT_PAGES; ++page)
     {
-        Params params{
-            {"sha", sha},
-            {"per_page", std::to_string(COMMITS_PER_PAGE)},
-            {"page", std::to_string(page)}
-        };
-        if (!path.empty())
-            params.emplace("path", path);
-        if (!since.empty())
-            params.emplace("since", since);
-        auto res = githubGet("/repos/" + repo_string + "/commits", params);
-
-        if (!isResponseValid(res, response))
+        GitHubResponse response = fetchCommitPage(repo_string, sha, path, since, page, skipBots, commits);
+        if (!response.ok())
         {
-            // A failed page: keep what we have, marked Interrupted.
-            commits.status = FetchStatus::Interrupted;
-            if (commits.commits.empty()) // no commits at all
+            if (commits.commits.empty())
                 return {response, commits};
             break;
         }
-        if (!response.body.is_array())
-            return {GitHubResponse::failure(502, "GitHub returned an invalid response."), commits};
-
-        std::vector<GitHubCommit> pageCommits = parseGitHubCommits(response.body, skipBots);
-        commits.commits.insert(commits.commits.end(),
-                               std::make_move_iterator(pageCommits.begin()), // moves, not copies
-                               std::make_move_iterator(pageCommits.end()));
-
-        bool hasNextPage = res->get_header_value("Link").find("rel=\"next\"") != std::string::npos;
-        if (!hasNextPage)
+        if (commits.isComplete())
             break;
-
         if (page == MAX_COMMIT_PAGES)
-            commits.status = FetchStatus::Truncated; // more commits than we fetch
+            commits.status = FetchStatus::Truncated;
     }
-
-    response.responseStatus = 200;
-    response.body = nullptr;
-
-    return {response, commits};
+    return {GitHubResponse{}, std::move(commits)};
 }
 
 std::tuple<GitHubResponse,FileCommits> getGitHubCommits(const std::string& repo_string, const std::string& sha,

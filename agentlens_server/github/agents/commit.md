@@ -7,7 +7,7 @@ Types for the commit history of agent config files: one `GitHubCommit` (sha + co
 - `FetchStatus` records why a fetch ended, because the reason decides whether fetching again is worth it:
   - `Complete`: every page was fetched.
   - `Truncated`: the fetch stopped at `MAX_COMMIT_PAGES` (in `request.cpp`) on purpose. Fetching again for the same commit sha would stop at the same place, so retrying is pointless.
-  - `Interrupted`: a later page failed (network error, rate limit). Fetching again may get the rest.
+  - `Interrupted` means a page failed or the Code co-evolution batch ended with more folder pages available. Configuration files retry from the start. Folder histories resume from the saved page count.
 - `CommitCollection::needsFetching` returns true only for files never fetched or `Interrupted`. Complete and truncated histories can't change for the same commit sha, so they are kept as they are.
 - `CommitCollection` map semantics: a path missing from the map hasn't been fetched; a path with an empty list was fetched and had no commits. Keep these two cases distinct.
 - `FileCommits::commits` is newest first, the order GitHub returns.

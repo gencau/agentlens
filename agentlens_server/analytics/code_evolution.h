@@ -3,6 +3,7 @@
 #include "../github/commit.h"
 #include "../../agentlens_core/agent_configs/config_files.h"
 
+#include <chrono>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -42,6 +43,12 @@ struct CodeScope
                                                  // missing: there may be more code changes
     bool cutOff = false;                         // the folder had more commits since the file's
                                                  // change than are fetched: only the newest were counted
+    std::string windowStart;                    // set when the last edit predates the window
+
+    const std::string& since() const
+    {
+        return windowStart.empty() ? lastConfigChange : windowStart;
+    }
 };
 
 // True for the config types compared with the code: the ones agents load on their own while
@@ -50,9 +57,10 @@ struct CodeScope
 bool isComparedWithCode(ConfigType type);
 
 // One scope per context file or rule with commits (symlinks left out), sorted by folder (the
-// root, "", first), then path. Only lastConfigChange is set; countCodeChanges fills in the rest.
+// root, "", first), then path. The snapshot date bounds how far back each count goes.
 std::vector<CodeScope> findCodeScopes(const ConfigFileCollection& configs,
-                                      const CommitCollection& commits);
+                                      const CommitCollection& commits,
+                                      std::chrono::system_clock::time_point snapshotDate);
 
 // A rule's frontmatter globs (Cursor "globs", Claude "paths", Copilot "applyTo"), written
 // from the folder it applies to and returned from the repository root. A pattern without "/"
@@ -81,7 +89,7 @@ std::vector<std::string> nonSourceFiles(const std::filesystem::path& folder, con
 using CommitFiles = std::map<std::string, std::vector<std::string>>;
 
 // Counts the code changes in the scope from the commits that changed its folder (newest
-// first), skipping those up to lastConfigChange. A later commit counts if its files
+// first), skipping those up to scope.since(). A later commit counts if its files
 // (filesBySha) include a source file the scope applies to, or, when its files aren't known,
 // if it is in codeWithoutFiles (then sourceFiles is nullopt). Any other commit whose files
 // aren't known makes the scope incomplete, unless allCodeListed says codeWithoutFiles holds

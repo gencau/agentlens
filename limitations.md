@@ -33,7 +33,7 @@ The values in the last section are the current constants in the code. Change the
 
 ## Code evolution
 
-How much code changed in the folder a configuration file applies to, after that file last changed.
+How much code changed in the folder a configuration file applies to after its last edit, within the 365 days ending at the analyzed commit.
 
 - **Only context files and rules.** Commands, subagents, skills, hooks, settings, MCP and plugin files are not compared, because they are used on demand or configure the agent; they are listed as not compared.
 - **Scope is a folder.** A file applies to its folder and everything below it, cut at the first hidden folder: `packages/web/.claude/rules/x.md` applies to `packages/web`. Instructions that talk about other parts of the repository are not matched to those parts.
@@ -47,7 +47,8 @@ How much code changed in the folder a configuration file applies to, after that 
 - **Per request:** at most 200 commits have their file lists fetched. This includes any file lists fetched to check earlier folder histories. The page shows partial results and automatically requests another batch while it makes progress. Stop keeps saved work. Closing Maintenance or leaving the page stops the scan. Commits whose file lists are not needed (most of them) are counted without fetching. Then the number of distinct source files is unknown and shown as such.
 - **GitHub quota.** Code co-evolution pauses at 500 remaining REST requests to leave room for other analyses. The estimate uses GitHub response headers and cannot account for other clients in real time. With an hourly allowance of 500 or less, including anonymous access, only cached work is reliably available for this analysis. After a rate limit, Resume becomes available at the reported reset or retry time. A secondary limit with no wait time pauses requests for at least one minute.
 - **Parallel requests.** Commit file lists are fetched 3 at a time, although GitHub advises sending requests one at a time. If GitHub's secondary rate limit is hit, the request stops and keeps what it has, and the other tabs may also be refused for a minute or more.
-- **Busy folders.** A folder's commits are also capped at 500. If they don't reach back to the configuration file's last change, only the newest are counted.
+- **Counting period.** Code co-evolution alone looks back up to 365 days from the analyzed commit's committer date. Each file counts changes strictly after its last edit or the start of that period, whichever is later. Older files keep their actual edit dates. A full count for the period can omit earlier changes since the edit.
+- **Busy folders.** Each batch reads up to five pages of 100 commits per folder. The scan follows the remaining pages until it covers the period or pauses. A plus sign marks an unfinished count. A busy folder can require many requests even within a year.
 - **Large commits.** GitHub lists at most 300 files for one commit, so source files beyond that are not seen.
 
 ## Broken references
@@ -141,7 +142,9 @@ What configuration files allow, ask about or deny, compared across agents (Analy
 |---|---|---|
 | Extra requests per batch to list a cut tree | 100 | `MAX_TREE_REQUESTS`, `core/repo_tree.cpp` |
 | Symlink targets per analysis | 50 | `MAX_SYMLINK_TARGETS`, `core/analyze.cpp` |
-| Commits per file or folder | 500 (5 × 100) | `MAX_COMMIT_PAGES`, `github/request.cpp` |
+| Commits per configuration file or individual path lookup | 500 (5 × 100) | `MAX_COMMIT_PAGES`, `github/request.cpp` |
+| Code co-evolution lookback | 365 days | `CODE_HISTORY_DAYS`, `analytics/code_evolution.cpp` |
+| Folder history pages per folder per code co-evolution batch | 5 × 100 commits | `FOLDER_PAGES_PER_BATCH`, `handlers/code_evolution_handler.cpp` |
 | Minimum shared commits for a pair | 2 | `MIN_SHARED_EDITS`, `web/js/maintenance/joint-edits-data.js` |
 | Configuration paths per commit in pair counts | 10 | `MAX_FILES_PER_EDIT`, `web/js/maintenance/joint-edits-data.js` |
 | Pairs shown at a time | 5 | `PAGE_SIZE`, `web/js/maintenance/joint-edits.js` |

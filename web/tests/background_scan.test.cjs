@@ -126,6 +126,30 @@ test("code evolution continues one snapshot until only final cutoffs remain", as
     }
 });
 
+test("code evolution keeps paging when new pages add work or need no file lists", async () => {
+    const { evolution, requests } = scanner([
+        pending(0, { history_pages: 5, more_history: true }),
+        pending(240, { history_pages: 10, more_history: true }),
+        pending(300, { history_pages: 14, more_history: false }),
+        pending(100, { history_pages: 14, more_history: false }),
+        { complete: true },
+    ]);
+    const counts = [];
+    const result = await evolution(historyQuery, preview.sha, new AbortController().signal,
+                                   (data) => counts.push(data.progress.remaining));
+    assert.deepEqual(counts, [0, 240, 300, 100]);
+    assert.equal(result.complete, true);
+    assert.equal(requests.length, 5);
+});
+
+test("code evolution stops on repeated or regressing history pages", async () => {
+    for (const pages of [5, 4, -1, 5.5]) {
+        const { evolution } = scanner([pending(0, { history_pages: 5, more_history: true }),
+                                       pending(0, { history_pages: pages, more_history: true })]);
+        await assert.rejects(evolution(historyQuery, preview.sha, new AbortController().signal, () => {}), /progress/);
+    }
+});
+
 test("code evolution stops for quota, cooldown, failure or unchanged work", async () => {
     for (const progress of [
         { more: false, rest_remaining: 500, message: "Reserve reached" },

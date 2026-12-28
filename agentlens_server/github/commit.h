@@ -38,7 +38,7 @@ struct GitHubCommit
 
 // How fetching a file's history ended.
 // Complete: every page was fetched. Truncated: stopped at MAX_COMMIT_PAGES.
-// Interrupted: a page failed (network, rate limit).
+// Interrupted: a page failed or more folder pages are pending.
 enum class FetchStatus { Complete, Truncated, Interrupted };
 
 extern std::string_view toString(FetchStatus status);

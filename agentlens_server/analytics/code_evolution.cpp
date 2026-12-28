@@ -1,10 +1,13 @@
 #include "code_evolution.h"
 #include "references.h"
 #include "../../utils/string_utils.h"
+#include "../../utils/time_utils.h"
 
 #include <algorithm>
 #include <cctype>
 #include <set>
+
+static constexpr int CODE_HISTORY_DAYS = 365;
 
 // Files that pin dependency versions.
 static const std::set<std::string> LOCKFILES = {
@@ -164,8 +167,10 @@ bool isComparedWithCode(ConfigType type)
 }
 
 std::vector<CodeScope> findCodeScopes(const ConfigFileCollection& configs,
-                                      const CommitCollection& commits)
+                                      const CommitCollection& commits,
+                                      std::chrono::system_clock::time_point snapshotDate)
 {
+    const std::string start = toIsoUtc(snapshotDate - std::chrono::hours(24 * CODE_HISTORY_DAYS));
     const std::map<std::string, FileCommits>& history = commits.getFiles();
 
     std::vector<CodeScope> scopes;
@@ -181,6 +186,8 @@ std::vector<CodeScope> findCodeScopes(const ConfigFileCollection& configs,
         scope.config = config.getPath();
         scope.folder = scopeOf(config.getPath());
         scope.lastConfigChange = found->second.commits.front().date;   // newest first
+        if (scope.lastConfigChange < start)
+            scope.windowStart = start;
         scopes.push_back(scope);
     }
 
@@ -224,9 +231,9 @@ static void addCodeCommit(CodeScope& scope, const std::string& date)
 void countCodeChanges(CodeScope& scope, const FileCommits& folderCommits, const CommitFiles& filesBySha,
                       const std::set<std::string>& codeWithoutFiles, bool allCodeListed)
 {
-    // Incomplete only if the fetched folder commits stop before this file's change.
+    // Incomplete only if the fetched folder commits stop before this file's counting window.
     const bool reachesBack = !folderCommits.commits.empty() &&
-                             folderCommits.commits.back().date <= scope.lastConfigChange;
+                             folderCommits.commits.back().date <= scope.since();
     if (!folderCommits.isComplete() && !reachesBack)
     {
         scope.complete = false;
@@ -237,8 +244,8 @@ void countCodeChanges(CodeScope& scope, const FileCommits& folderCommits, const 
     bool allFilesKnown = true;
     for (const GitHubCommit& commit : folderCommits.commits)
     {
-        if (commit.date <= scope.lastConfigChange)
-            continue;   // the config change itself, or older
+        if (commit.date <= scope.since())
+            continue;
 
         auto found = filesBySha.find(commit.sha);
         if (found == filesBySha.end())
@@ -291,4 +298,9 @@ void to_json(nlohmann::json& j, const CodeScope& scope)
         {"last_code_change", scope.lastCodeChange},
         {"complete", scope.complete}
     };
+    if (!scope.windowStart.empty())
+    {
+        j["window_start"] = scope.windowStart;
+        j["window_days"] = CODE_HISTORY_DAYS;
+    }
 }

@@ -84,8 +84,10 @@ extern size_t getConfigHistories(const std::string& repo_string, const std::stri
 // Recent commits back to base, including bots. Empty if a single page cannot prove a linear history.
 extern std::vector<std::string> getRecentCommitRange(const std::string& repo, const std::string& head,
                                                       const std::string& base, size_t limit);
-// The commits that changed anything under folder ("" for the whole repo) after since
-// (ISO 8601), bot commits left out.
+// Append a folder page without bot commits. Start at page 1 and stop when commits.isComplete().
+extern GitHubResponse getFolderCommitPage(const std::string& repo, const std::string& sha, const std::string& folder,
+                                          const std::string& since, size_t page, FileCommits& commits);
+// Bounded history for a single path, bot commits left out.
 extern std::tuple<GitHubResponse,FileCommits> getFolderCommitsSince(const std::string& repo_string,
                                                                     const std::string& sha,
                                                                     const std::string& folder,
