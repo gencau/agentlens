@@ -8,7 +8,7 @@ import { isObject } from "../shared/formatting.js";
  * @param {ReadonlyMap<string, { type: string }>} byPath
  */
 export function readCommits(data, byPath) {
-    /** @type {Map<string, import("../shared/dates.js").CommitActivity>} */
+    /** @type {Map<string, import("../shared/dates.js").CommitActivity & { sha: string }>} */
     const bySha = new Map();
     /** @type {{ path: string, type: string, count: number, last: Date | null, complete: boolean }[]} */
     const byFile = [];
@@ -18,19 +18,21 @@ export function readCommits(data, byPath) {
     for (const [path, file] of Object.entries(files)) {
         if (file?.status === "interrupted") interrupted = true;
         const list = isObject(file) && Array.isArray(file.commits) ? file.commits : [];
+        const seenHere = new Set();
         let count = 0;
         let last = null;
         for (const commit of list) {
-            if (!isObject(commit) || typeof commit.sha !== "string") continue;
+            if (!isObject(commit) || typeof commit.sha !== "string" || !commit.sha || seenHere.has(commit.sha)) continue;
             const date = new Date(commit.date);
             if (Number.isNaN(date.getTime())) continue;
 
+            seenHere.add(commit.sha);
             count++;
             if (!last || date > last) last = date;
             const seen = bySha.get(commit.sha);
             if (seen) seen.paths.push(path);
             else {
-                bySha.set(commit.sha, { date, paths: [path] });
+                bySha.set(commit.sha, { sha: commit.sha, date, paths: [path] });
                 from = Math.min(from ?? Infinity, date.getTime());
             }
         }

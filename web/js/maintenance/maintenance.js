@@ -62,7 +62,7 @@ function maintenanceContent(data, api, byPath) {
     const mirrorsPanel = document.createElement("div");
     mirrorsPanel.appendChild(mirrorSection(data.mirrors, byPath));
     const items = [
-        { label: "Commits", panel: commitsPanel(history) },
+        { label: "Commits", panel: commitsPanel(history, api.repo, byPath) },
         { label: "Context file co-evolution", panel: mirrorsPanel },
         { label: "Code co-evolution", ...codeEvolutionPanel(api) },
         { label: "References", ...referencesPanel(api) },

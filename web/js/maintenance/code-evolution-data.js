@@ -1,6 +1,6 @@
 import { isCount, isObject } from "../shared/formatting.js";
 
-// Rank each folder and glob combination by the changes since its newest edit.
+// Rank each scope by the largest observed count for any of its files.
 export function codeEvolutionData(data) {
     const files = Array.isArray(data.files) ? data.files : [];
     const noSource = Array.isArray(data.no_source) ? data.no_source : [];
@@ -10,7 +10,7 @@ export function codeEvolutionData(data) {
     const hasNoSource = noSource.some((path) => typeof path === "string");
     const otherTypes = notCompared.filter((f) => isObject(f) && typeof f.path === "string" && typeof f.type === "string");
 
-    // scope (folder and globs) -> its files, each scope summed up by its most recently edited file.
+    // Group only configurations with the same folder and globs.
     const byScope = new Map();
     for (const file of known) {
         const globs = Array.isArray(file.globs) ? file.globs.filter((g) => typeof g === "string") : [];
@@ -18,22 +18,26 @@ export function codeEvolutionData(data) {
         if (!byScope.has(key)) byScope.set(key, { folder: file.folder, globs, files: [] });
         byScope.get(key).files.push(file);
     }
-    const groups = [...byScope.values()].map((g) => ({ ...g, newest: newestEdit(g.files) }));
-    groups.sort((a, b) => b.newest.code_commits - a.newest.code_commits || a.folder.localeCompare(b.folder) ||
+    const groups = [...byScope.values()].map(describeScope);
+    groups.sort((a, b) => b.most.code_commits - a.most.code_commits || a.folder.localeCompare(b.folder) ||
                           a.globs.length - b.globs.length || a.globs.join().localeCompare(b.globs.join()));
 
     const moved = [];
     const still = [];
     for (const group of groups) {
-        group.files.sort((a, b) => a.path.localeCompare(b.path));
-        if (group.newest.code_commits > 0 || group.newest.complete === false) moved.push(group);
+        if (group.most.code_commits > 0 || group.pending || group.cutOff) moved.push(group);
         else still.push(group);
     }
     otherTypes.sort((a, b) => a.path.localeCompare(b.path));
     return { moved, still, otherTypes, hasNoSource };
 }
 
-// The file edited last: the folder's configuration as it stands.
-function newestEdit(files) {
-    return files.reduce((newest, f) => f.last_config_change > newest.last_config_change ? f : newest);
+function describeScope(group) {
+    const { files } = group;
+    files.sort((a, b) => b.code_commits - a.code_commits || a.path.localeCompare(b.path));
+    const newest = files.reduce((last, f) => f.last_config_change > last.last_config_change ? f : last);
+    const most = files[0].code_commits > newest.code_commits ? files[0] : newest;
+    const pending = files.some((f) => f.complete === false && !f.cut_off);
+    const cutOff = files.some((f) => f.cut_off === true);
+    return { ...group, most, newest, pending, cutOff };
 }

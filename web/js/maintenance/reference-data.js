@@ -13,7 +13,27 @@ export function referenceData(data) {
     broken.sort((a, b) => b.missing - a.missing || b.problems.length - a.problems.length ||
                           a.file.path.localeCompare(b.file.path));
     others.sort((a, b) => a.file.path.localeCompare(b.file.path));
-    return { broken, others, partialTree: data.tree_complete === false, incomplete: data.complete === false };
+    return { broken, others, byCommit: sharedBreakages(broken),
+             partialTree: data.tree_complete === false, incomplete: data.complete === false };
+}
+
+// Group current references to paths deleted or renamed in the same commit.
+function sharedBreakages(broken) {
+    const commits = new Map();
+    for (const { file, problems } of broken) {
+        for (const ref of problems) {
+            if (ref.status !== "moved" && ref.status !== "missing") continue;
+            const sha = ref.broken?.sha;
+            if (typeof sha !== "string" || !sha.trim()) continue;
+            if (!commits.has(sha)) commits.set(sha, { sha, date: ref.broken.date, files: new Set(), references: [] });
+            const group = commits.get(sha);
+            group.files.add(file.path);
+            group.references.push({ file, ref });
+        }
+    }
+    return [...commits.values()].filter((group) => group.references.length > 1)
+        .sort((a, b) => b.files.size - a.files.size || b.references.length - a.references.length ||
+                        a.sha.localeCompare(b.sha));
 }
 
 function classify(file) {

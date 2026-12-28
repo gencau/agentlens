@@ -129,7 +129,7 @@ async function runScan(box, api, scan, resumeScan) {
 }
 
 // An explanation, then one block per scope that config files apply to (a folder, or a rule's
-// globs): the scopes whose code moved most since their files were last edited come first,
+// globs): scopes with the most changes since any file was edited come first,
 // the ones with no code change since in a list that opens. The files of other types close the list.
 function codeEvolutionContent({ moved, still, otherTypes, hasNoSource }) {
     const scope = scopeNote(["Context", "Rule"],
@@ -146,14 +146,14 @@ function codeEvolutionContent({ moved, still, otherTypes, hasNoSource }) {
     const content = [scope,
                      note("Code changes made in each folder after its configuration files were last edited. " +
                           "A rule with globs only counts the files they match. " +
-                          "Only source files count, bot commits are left out.")];
+                          "Only source files count, bot commits are left out. Scopes are ranked by the largest count for any one file.")];
     if (moved.length === 0) content.push(note("No source file changed since the configuration files were last edited."));
     for (const group of moved) content.push(codeFolderBlock(group));
     if (still.length > 0) {
         const closed = document.createElement("details");
         closed.className = "chart-data";
         closed.appendChild(element("summary", plural(still.length, moved.length > 0 ? "other scope" : "scope") +
-                                              " with no code change since the last edit"));
+                                              " with no code change since any file was edited"));
         for (const group of still) closed.appendChild(codeFolderBlock(group));
         content.push(closed);
     }
@@ -183,12 +183,12 @@ function notComparedList(files) {
 // "4 code commits", "4+ code commits" when not every commit could be checked, or
 // "No code change".
 function codeCount(file) {
-    if (file.code_commits === 0 && file.complete !== false) return "No code change";
-    return file.complete === false ? file.code_commits + "+ code commits" : plural(file.code_commits, "code commit");
+    if (file.code_commits === 0 && file.complete !== false && !file.cut_off) return "No code change";
+    return file.complete === false || file.cut_off ? file.code_commits + "+ code commits" : plural(file.code_commits, "code commit");
 }
 
 function codeFolderBlock(group) {
-    const { folder, globs, files, newest } = group;
+    const { folder, globs, files, newest, most, pending, cutOff } = group;
     // Same frame as the mirrored files' blocks.
     const block = document.createElement("div");
     block.className = "mirror-group";
@@ -213,38 +213,46 @@ function codeFolderBlock(group) {
     const badge = document.createElement("span");
     badge.className = "status-badge";
     const where = globs.length > 0 ? "matching " + globs.join(", ") : "in " + (folder ? folder + "/" : "the repository");
-    badge.title = "Commits that changed source files " + where +
-                  " after the most recent edit to one of these files.";
-    badge.append(codeCount(newest) + " since the last edit");
+    badge.title = "Commits that changed source files " + where + " after the edit to " + most.path + ".";
+    const incomplete = pending || cutOff;
+    badge.append(most.code_commits === 0 && incomplete ? "No changes found yet · partial history"
+        : codeCount(most) + (most === newest ? " since the last edit" : " since an earlier edit"));
     head.append(title, badge);
     block.appendChild(head);
 
-    const details = document.createElement("ul");
-    details.className = "code-details";
-    details.appendChild(element("li", files.length === 1
-        ? "Last edited " + dateText(newest.last_config_change)
-        : "Last edit to one of them " + dateText(newest.last_config_change) + " (" + fromFolder(folder, newest.path) + ")"));
-    if (newest.code_commits > 0) {
-        // source_files is null when some commits were counted without fetching their files.
-        // Cut off: the oldest commit counted isn't the first one since the edit, only as far
-        // back as the fetch went.
-        const changed = isCount(newest.source_files) ? plural(newest.source_files, "source file") : "source files";
-        const since = newest.cut_off === true ? "From " + dateText(newest.first_code_change) + " on, " : "Since then, ";
-        const first = newest.cut_off === true ? "" : " · first " + dateText(newest.first_code_change);
-        details.appendChild(element("li", since + plural(newest.code_commits, "commit") + " changed " + changed +
-                                          first + " · latest " + dateText(newest.last_code_change)));
+    const details = element("ul", "", "code-details");
+    if (most !== newest) {
+        details.append(editComparison(most), editComparison(newest));
+    } else {
+        details.appendChild(element("li", files.length === 1
+            ? "Last edited " + dateText(newest.last_config_change)
+            : "Last edit to one of them " + dateText(newest.last_config_change) + " (" + fromFolder(folder, newest.path) + ")"));
     }
+    if (most.code_commits > 0) details.appendChild(changeSummary(most));
     block.appendChild(details);
 
-    if (newest.cut_off === true) {
-        block.appendChild(note("Too many changes since the edit: " +
-                               "only the most recent were counted."));
-    } else if (newest.complete === false) {
-        block.appendChild(note("Some commits are still unchecked, so there may be more code changes."));
-    }
+    if (cutOff) block.appendChild(note("Some histories were cut short. Only the newest changes could be counted."));
+    if (pending) block.appendChild(note("Some commits are still unchecked, so there may be more code changes."));
 
-    block.appendChild(codeFileList(files));
+    if (most === newest || files.length > 2) block.appendChild(codeFileList(files));
     return block;
+}
+
+function editComparison(file) {
+    const item = element("li", "", "reference-head");
+    item.append(pathLink(file), " · edited " + dateText(file.last_config_change) + " · ",
+                element("strong", codeCount(file).toLowerCase() + " since"));
+    return item;
+}
+
+// Distinct source files can be unknown even when the commit count is available.
+function changeSummary(file) {
+    const changed = isCount(file.source_files) ? plural(file.source_files, "source file") : "source files";
+    const since = file.cut_off ? "From " + dateText(file.first_code_change) + " on, "
+                               : "Since " + dateText(file.last_config_change) + ", ";
+    const first = file.cut_off ? "" : " · first " + dateText(file.first_code_change);
+    return element("li", since + plural(file.code_commits, "commit") + " changed " + changed +
+                          first + " · latest " + dateText(file.last_code_change));
 }
 
 // The folder's files, each with its own last edit and the code changes since: one line for a

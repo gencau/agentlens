@@ -1,3 +1,9 @@
+.maintenance-heading {
+    margin: 0 0 4px;
+    font-size: 0.95rem;
+    overflow-wrap: anywhere;
+}
+
 /* The id makes these win over the children's own margins (e.g. .line-chart's). */
 #maintenance-body > * + *,
 #maintenance-body [role="tabpanel"] > * + *,
@@ -89,6 +95,10 @@
 .code-scope { font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }
 
 /* References: the file's path heads the block, then one row per broken reference. */
+
+.reference-commit summary { cursor: pointer; font-size: 0.85rem; }
+.reference-commit summary::marker,
+.reference-commit a.intro-date { color: var(--accent-strong); }
 
 .reference-row {
     display: flex;

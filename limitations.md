@@ -29,6 +29,7 @@ The values in the last section are the current constants in the code. Change the
 - **No rename tracking.** A file's history starts at its current path. Commits made under an earlier name are not included, and deleted files are not seen at all.
 - **Committer dates.** Dates are when a commit was committed, not authored. A rebased commit carries the date of the rebase.
 - **Bots.** Commits by bots (Dependabot, Renovate, GitHub Actions and others) are left out when counting code changes. They are kept in configuration files' own histories.
+- **Changed together.** Pairs need at least two shared commits. The pair analysis excludes commits touching more than ten configuration files from shared, total and subsequent counts. The chart still includes them. Only configuration paths in the available histories count toward that cutoff. Missing history can hide joint edits or make a bulk change look smaller. Subsequent edits have a strictly later committer date than the latest observed joint edit.
 
 ## Code evolution
 
@@ -40,6 +41,7 @@ How much code changed in the folder a configuration file applies to, after that 
 - **What counts as code** is decided from the path: everything that is not a configuration file, a doc (by extension, name or a `docs/` folder) or a lockfile. Generated files, test fixtures, images and data files therefore count as code.
 - **Folders with only docs and configuration** are left out. Deciding this needs the full file tree; if it was cut, every file is kept.
 - **Counts are commits, not size.** A one-line fix and a rewrite each count as one commit.
+- **Shared scopes.** The largest observed count for any one file determines the scope's rank. A difference from the newest file's count does not establish that the older file needs updating.
 - **Same-second commits.** A commit made in the same second as the configuration change is treated as part of it and not counted.
 - **Reuse across commits.** Code co-evolution checks for unchanged folders when at least three non-root folders have cached histories. It checks up to one page of 100 recent commits, stopping at two fewer commits than candidate folders to keep the check economical. A merge, a larger gap or a possibly incomplete list of changed files means fresh folder histories are needed. The root history is always refreshed for a new snapshot.
 - **Per request:** at most 200 commits have their file lists fetched. This includes any file lists fetched to check earlier folder histories. The page shows partial results and automatically requests another batch while it makes progress. Stop keeps saved work. Closing Maintenance or leaving the page stops the scan. Commits whose file lists are not needed (most of them) are counted without fetching. Then the number of distinct source files is unknown and shown as such.
@@ -61,6 +63,7 @@ Paths, `@` imports, links and globs a configuration file mentions, checked again
 - **Which files are read:** Markdown configuration files (`.md`, `.mdc`, `.cursorrules`) up to 256 KiB. Symlinks are read through the file they point to.
 - **Per request:** at most 400 paths are looked up in the history and 100 commits fetched to tell a rename from a deletion. The rest continues on a reload.
 - **"Moved"** is only suggested when the file name is used one to three times in the repository; for common names (`index.ts`, `README.md`) it can't tell where a file went.
+- **Grouping by commit.** Two or more current references can point to paths deleted or renamed in the same commit. That commit may predate the references. Only references with a known change commit are grouped.
 
 ## Topics
 
@@ -139,6 +142,9 @@ What configuration files allow, ask about or deny, compared across agents (Analy
 | Extra requests per batch to list a cut tree | 100 | `MAX_TREE_REQUESTS`, `core/repo_tree.cpp` |
 | Symlink targets per analysis | 50 | `MAX_SYMLINK_TARGETS`, `core/analyze.cpp` |
 | Commits per file or folder | 500 (5 × 100) | `MAX_COMMIT_PAGES`, `github/request.cpp` |
+| Minimum shared commits for a pair | 2 | `MIN_SHARED_EDITS`, `web/js/maintenance/joint-edits-data.js` |
+| Configuration paths per commit in pair counts | 10 | `MAX_FILES_PER_EDIT`, `web/js/maintenance/joint-edits-data.js` |
+| Pairs shown at a time | 5 | `PAGE_SIZE`, `web/js/maintenance/joint-edits.js` |
 | Repositories per owner | 300 (3 × 100) | `MAX_REPO_PAGES`, `github/request.cpp` |
 | Changed files in a comparison | 300 (GitHub's limit) | `MAX_COMPARE_FILES`, `github/request.cpp` |
 | Paths per GraphQL history query | 15 | `PATHS_PER_QUERY`, `github/request.cpp` |

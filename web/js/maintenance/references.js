@@ -26,9 +26,8 @@ export function referencesPanel({ repo, query }) {
         (signal) => getJson("/api/references?" + query, signal), (data) => referencesContent(referenceData(data), repo));
 }
 
-// An explanation, then one block per file with broken references (most first), then the
-// other files in one list that opens.
-function referencesContent({ broken, others, partialTree, incomplete }, repo) {
+// Shared breakages first, followed by the individual configuration files.
+function referencesContent({ broken, others, byCommit, partialTree, incomplete }, repo) {
     if (!broken.length && !others.length) return [note("No Markdown configuration file to read.")];
 
     const content = [scopeNote("Markdown files of every type",
@@ -42,9 +41,38 @@ function referencesContent({ broken, others, partialTree, incomplete }, repo) {
     }
 
     if (broken.length === 0) content.push(note("No broken reference: every path that could be checked is there."));
+    if (byCommit.length) {
+        content.push(element("h4", "Broken references by commit", "maintenance-heading"),
+                     note("Commits that deleted or renamed paths mentioned by multiple current references."));
+        for (const group of byCommit) content.push(commitGroup(group, repo));
+        content.push(element("h4", "By configuration file", "maintenance-heading"));
+    }
     for (const entry of broken) content.push(referenceFileBlock(entry, repo));
     if (others.length > 0) content.push(otherReferenceFiles(others, broken.length > 0));
     return content;
+}
+
+function commitGroup({ sha, date, files, references }, repo) {
+    const group = element("details", "", "reference-commit mirror-group");
+    const summary = document.createElement("summary");
+    summary.append(element("strong", plural(references.length, "reference") + " in " +
+                          plural(files.size, "configuration file")), " · ", referenceCommit(sha, repo),
+                   " · " + dateText(date));
+    group.appendChild(summary);
+    group.addEventListener("toggle", () => {
+        const list = element("ul", "", "reference-list");
+        for (const { file, ref } of references) {
+            const item = element("li", "", "reference-row reference-head");
+            const target = ref.broken.path || ref.text;
+            const change = ref.broken.renamed_to ? target + " → " + ref.broken.renamed_to : target + " (deleted)";
+            const link = file.link && Number.isInteger(ref.line) ? file.link + "#L" + ref.line : file.link;
+            item.append(pathLink({ path: file.path, link }), element("span", "line " + ref.line, "reference-line"),
+                        element("code", change, "reference-text"));
+            list.appendChild(item);
+        }
+        group.appendChild(list);
+    }, { once: true });
+    return group;
 }
 
 function referenceFileBlock(entry, repo) {

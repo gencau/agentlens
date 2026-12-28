@@ -1,3 +1,3 @@
 # code-evolution-data.js
 
-Folder and globs together define a scope. A mirrored file can be older than its peers, so the most recent edit determines the scope count. Select that edit before alphabetizing paths. Keep an unfinished scope visible even with zero changes because later batches may find some.
+Folder and globs together define a scope. Rank by the largest observed count for any one file so a recent edit cannot conceal changes since another file was edited. Adding counts would double count shared commits. Keep the most recent edit for comparison, favoring it when counts tie. Only collapse a scope when every file has a complete zero count.

@@ -8,3 +8,5 @@
 Each panel owns one scan controller. Keeping it while paused prevents another tab selection from spending quota. Only Resume starts a fresh controller. Disposing the panel also clears a pending cooldown timer.
 
 Partial and final responses both use `codeEvolutionData` in `code-evolution-data.js`. The panel retains the progress controls while rendering the updated groups.
+
+Show the file with the largest count alongside the most recently edited file when their counts differ. Dates, commit counts and source file totals in the summary refer to the same observation window. Keep truncation and pending work visible even when they affect a different file in the scope.
