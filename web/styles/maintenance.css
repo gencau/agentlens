@@ -1,0 +1,152 @@
+/* The id makes these win over the children's own margins (e.g. .line-chart's). */
+#maintenance-body > * + *,
+#maintenance-body [role="tabpanel"] > * + *,
+#maintenance-body .maintenance-view > * + * { margin-top: 14px; }
+
+/* Mirrored instructions (js/maintenance/mirrors.js) */
+
+.mirror-group {
+    margin-top: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.mirror-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+
+.mirror-folder { font-family: var(--font-mono); font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }
+
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.status-badge[title] { cursor: help; }
+
+.status-icon { width: 16px; height: 16px; flex: none; }
+.status-icon .status-mark { fill: none; stroke: #ffffff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.status-icon.good .status-fill,
+.status-icon.identical .status-fill { fill: var(--status-good); }
+.status-icon.warning .status-fill { fill: var(--status-warning); }
+.status-icon.warning .status-mark { stroke: #0b0b0b; }   /* dark ink on yellow */
+.status-icon.serious .status-fill { fill: var(--status-serious); }
+.status-icon.linked .status-line { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
+
+.mirror-files {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.mirror-files li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 12px;
+}
+
+.mirror-files li a,
+.mirror-files li span.path {
+    padding: 3px 0;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    text-decoration: none;
+}
+
+.mirror-files .dir { color: var(--muted); }
+.mirror-files .file { font-weight: 600; }
+.mirror-files li a:hover .file,
+.mirror-files li a:focus-visible .file { color: var(--accent); }
+
+.mirror-detail { color: var(--muted); font-size: 0.8rem; }
+
+.mirror-group .analytics-note { margin-top: 4px; font-size: 0.8rem; }
+
+/* Code co-evolution: the same frame, with a short list of facts under the folder. */
+.code-details {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.code-details li + li { margin-top: 2px; }
+
+/* "Files that apply to packages/web/" heads each folder's block. */
+.code-scope { font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }
+
+/* References: the file's path heads the block, then one row per broken reference. */
+
+.reference-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+}
+
+.reference-line {
+    min-width: 56px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.reference-text {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+}
+
+.reference-broken {
+    margin: 2px 0 0 66px;   /* under the reference: past its line number (56px) and the gap */
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.reference-broken strong { color: var(--text); font-weight: 600; }
+
+.reference-all { margin-top: 8px; }
+.reference-all .reference-list > li + li { margin-top: 2px; }
+
+/* Permission history */
+.history-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    font-size: 0.9rem;
+}
+
+.history-controls label { max-width: 100%; }
+.history-controls select {
+    max-width: 100%;
+    padding: 5px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    background: var(--surface);
+    font: inherit;
+}
+
+.history-controls .intro-date,
+.history-change .intro-date { color: var(--accent-strong); }
+.permission-history [aria-live] > * + * { margin-top: 10px; }
+.history-change { font-size: 0.85rem; overflow-wrap: anywhere; }
+.history-change summary { cursor: pointer; }
+.history-change summary::marker { color: var(--accent-strong); }
+.history-change .permission-agents { font-size: inherit; margin-right: 4px; }
+.history-change .permission-line { margin: 6px 0 6px 14px; }
+.history-change .permission-action { min-width: 3.5em; }

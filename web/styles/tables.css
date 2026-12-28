@@ -1,0 +1,99 @@
+.stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.stats-table caption {
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-align: left;
+}
+
+.stats-table th,
+.stats-table td {
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+}
+
+.stats-table thead th {
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.stats-table tbody th { font-weight: 500; }
+
+.stats-table .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+}
+
+/* Exact byte count on hover */
+.stats-table td[title] { cursor: help; }
+
+/* Percentage after a file count; fixed width keeps the numbers aligned. */
+.stats-table .share {
+    display: inline-block;
+    min-width: 4.5ch;
+    margin-left: 6px;
+    color: var(--muted);
+    font-size: 0.85em;
+    font-weight: 400;
+}
+
+.stats-table tfoot th,
+.stats-table tfoot td {
+    border-bottom: none;
+    border-top: 2px solid var(--border);
+    font-weight: 600;
+}
+
+/* Same look as .stats-table caption, for a caption placed outside a scrolling table. */
+.table-caption {
+    margin: 0 0 6px;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+/* max-height is set by scrollAfterRows in js/shared/tables.js, measured from the rows' offsetTop. */
+.table-scroll {
+    position: relative;
+    overflow-y: auto;
+}
+
+/* Column headers stay visible while the rows scroll under them. The line under them is
+   a shadow: a collapsed table's border doesn't stick with the header. */
+.table-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom: none;
+    background: var(--surface);
+    box-shadow: inset 0 -1px 0 var(--border);
+}
+
+/* Share of files under each type name in the "By type" table. */
+.meter {
+    display: block;
+    max-width: 160px;
+    height: 6px;
+    margin: 4px 0 2px;
+    border-radius: 3px;
+    background: var(--accent-soft);
+    overflow: hidden;
+}
+
+.meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--chart-bar);
+}
+
+/* A meter filled with a type's color: a neutral track, so the two never clash. */
+.meter.typed { background: var(--surface-muted); }

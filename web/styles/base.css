@@ -1,0 +1,215 @@
+:root {
+    --bg: #f4f7f7;
+    --surface: #ffffff;
+    --surface-muted: #eef4f3;
+    --text: #12201f;
+    --muted: #5c6b6a;
+    --border: #d5e0df;
+    --accent: #0d9488;          /* teal */
+    --accent-strong: #0f766e;
+    --accent-soft: #ccfbf1;
+    --accent-text: #ffffff;
+    --error: #b42318;
+    --error-bg: #fef3f2;
+    /* Status colors (fixed in both themes), always next to an icon shape and a label. */
+    --status-good: #0aac23;
+    --status-warning: #fbb315;
+    --status-serious: #f18a59;
+    --chart-bar: #0d9488;       /* chart marks; checked for 3:1 contrast on --surface */
+    --chart-bar-hover: #0f766e;
+    --agent-own: #0d9488;       /* own/shared bar in the agent chips: one hue, dark and light */
+    --agent-shared: #9fd3ce;
+    /* One color per type, in TYPE_ORDER (js/shared/files.js): Context, Command, Subagent, Skill,
+       Settings, Hook, Rule, MCP. A validated categorical order: neighbors stay apart for
+       color-blind readers. 2, 3, 4 and 5 are under 3:1 on white, so a type's color is
+       always shown next to its name. */
+    --type-1: #257de0;
+    --type-2: #f47230;
+    --type-3: #00b894;
+    --type-4: #f2a600;
+    --type-5: #ee7fac;
+    --type-6: #008a17;
+    --type-7: #6a4ce2;
+    --type-8: #ec4647;
+    --type-other: #9aa5a4;
+    /* Activity grid shades, fewest to most commits; checked as an ordered ramp on --surface. */
+    --activity-1: #7ac4be;
+    --activity-2: #42aca2;
+    --activity-3: #0d9488;
+    --activity-4: #0f766e;
+    --radius: 4px;              /* shared by inputs, button and tiles */
+    --tile-height: 340px;       /* fixed; longer lists scroll inside the tile */
+    --shadow: 0 1px 2px rgba(16, 32, 31, 0.06), 0 4px 16px rgba(16, 32, 31, 0.04);
+    --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #0d1414;
+        --surface: #142020;
+        --surface-muted: #1a2928;
+        --text: #e3eeed;
+        --muted: #8fa3a1;
+        --border: #263735;
+        --accent: #2dd4bf;
+        --accent-strong: #5eead4;
+        --accent-soft: #123b37;
+        --accent-text: #042f2c;
+        --chart-bar: #0fa898;   /* darker than --accent, which is too bright for filled marks */
+        --chart-bar-hover: #2dd4bf;
+        --agent-own: #0fa898;
+        --agent-shared: #2f6e68;
+        --type-1: #338ced;
+        --type-2: #e76624;
+        --type-3: #00a888;
+        --type-4: #d28e05;
+        --type-5: #e24d8b;
+        --type-6: #0aac23;
+        --type-7: #9887ef;
+        --type-8: #eb6263;
+        --type-other: #6b7d7b;
+        --activity-1: #125c55;
+        --activity-2: #11746a;
+        --activity-3: #108e81;
+        --activity-4: #0fa898;
+        --error: #ff8a80;
+        --error-bg: #2b1a1a;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.2);
+    }
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    padding: 48px 16px;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.55 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+}
+
+main {
+    max-width: 1120px;
+    margin: 0 auto;
+}
+
+/* ---- Header ---------------------------------------------------------------- */
+
+h1 {
+    margin: 0 0 4px;
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+h1 .accent { color: var(--accent); }
+
+.subtitle { margin: 0 0 28px; color: var(--muted); }
+
+/* ---- Form ------------------------------------------------------------------ */
+
+form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: flex-end;
+    max-width: 720px;
+}
+
+.field { flex: 1 1 280px; }
+
+label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 600;
+    font-size: 0.85rem;
+    letter-spacing: 0.01em;
+}
+
+input,
+button {
+    height: 44px;
+    border-radius: var(--radius);
+    font: inherit;
+}
+
+input {
+    width: 100%;
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.95rem;
+}
+
+input::placeholder { color: var(--muted); opacity: 0.7; }
+
+input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+button {
+    padding: 0 24px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+
+button:hover:not(:disabled) {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
+}
+
+button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+button:disabled { opacity: 0.55; cursor: default; }
+
+/* Status line under the form for repo suggestions; min-height avoids layout jumps. */
+.hint {
+    margin: 8px 0 0;
+    min-height: 1.4em;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.hint.error { color: var(--error); }
+
+/* ---- Results --------------------------------------------------------------- */
+
+#results { margin-top: 28px; }
+
+/* Placeholder, progress and error messages */
+.message {
+    margin: 0;
+    padding: 20px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--muted);
+}
+
+.message.error {
+    border-style: solid;
+    border-color: var(--error);
+    background: var(--error-bg);
+    color: var(--error);
+}
+
+.notice {
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--surface-muted);
+    font-size: 0.9rem;
+}

@@ -1,0 +1,192 @@
+.analytics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: 12px;
+}
+
+.analytics-section {
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.analytics-section h4 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+/* Distribution charts (js/charts/distribution.js) */
+
+/* Side margins leave room for the edge labels centered on the outer boundaries. */
+.chart { margin: 4px 12px 10px; }
+
+.chart-plot,
+.chart-axis {
+    display: grid;
+    grid-template-columns: repeat(var(--bins), minmax(0, 1fr));
+    column-gap: 2px;
+}
+
+.chart-plot {
+    grid-template-rows: 100%;   /* definite column height, so bar heights in % resolve */
+    height: 76px;
+    padding-top: 16px;          /* room for the count above the tallest bar */
+    border-bottom: 1px solid var(--border);
+}
+
+/* The whole column is the hover target, not just the bar. */
+.chart-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    min-width: 0;
+    cursor: help;
+}
+
+.chart-bar {
+    flex: none;
+    width: 100%;
+    max-width: 24px;
+    min-height: 2px;
+    border-radius: 4px 4px 0 0;
+    background: var(--chart-bar);
+    transition: background-color 0.15s;
+}
+
+.chart-col:hover .chart-bar { background: var(--chart-bar-hover); }
+
+.chart-value {
+    flex: none;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.chart-axis > div {
+    position: relative;
+    min-height: 1.5em;
+    text-align: center;
+}
+
+.chart-tick {
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Range edges sit on the boundary between two columns (the middle of the gap). */
+.chart-tick.start,
+.chart-tick.end {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+}
+
+.chart-tick.start { left: -1px; }
+.chart-tick.end { left: 100%; }
+
+.chart-caption {
+    color: var(--muted);
+    font-size: 0.7rem;
+    text-align: center;
+}
+
+/* Timeline with one row per type and a track for its bar. */
+.timeline { margin: 0 0 8px; padding: 0; list-style: none; }
+
+.timeline-row {
+    display: grid;
+    grid-template-columns: 8.5rem 8.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0;
+    font-size: 0.85rem;
+}
+
+.timeline-row:not(.timeline-axis):hover { background: var(--surface-muted); }
+
+.timeline-type { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
+
+.timeline-track { position: relative; height: 12px; }
+
+/* Faint lines at each tick, behind the bars. */
+.timeline-grid {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    border-left: 1px solid var(--border);
+}
+
+/* From the first commit to today: rounded at the start, the end that carries the data. */
+.timeline-bar {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    height: 8px;
+    border-radius: 4px 0 0 4px;
+}
+
+/* Cut-off history: a dashed line before the bar, the type may have started there. */
+.timeline-maybe {
+    position: absolute;
+    top: 5px;
+    left: 0;
+    border-top: 2px dashed;
+    opacity: 0.6;
+}
+
+.timeline-axis { padding-top: 2px; }
+.timeline-axis .timeline-track { height: 1rem; }
+
+.timeline-tick {
+    position: absolute;
+    transform: translateX(-50%);
+    color: var(--muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.timeline-today { right: 0; transform: none; }
+
+/* Narrow screens: the bar gets the whole width under its type and date. */
+@media (max-width: 640px) {
+    .timeline-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+    .timeline-row .timeline-track { grid-column: 1 / -1; }
+    .timeline-axis > span:not(.timeline-track) { display: none; }
+}
+
+/* Topics: the share of files per topic, in two tables side by side when there is room. */
+.topics-caption {
+    margin: 8px 0 6px;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.topics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+    gap: 0 24px;
+    align-items: start;
+}
+
+/* A group's row, with its meter, then its topics indented under it. */
+.stats-table .topic-group-head th { font-weight: 600; }
+.stats-table .topic-row th { padding-left: 20px; color: var(--muted); }
+.stats-table .topic-row th,
+.stats-table .topic-row td { padding-top: 3px; padding-bottom: 3px; border-bottom: none; }
+.stats-table .topic-group tr:last-child th,
+.stats-table .topic-group tr:last-child td { padding-bottom: 10px; border-bottom: 1px solid var(--border); }

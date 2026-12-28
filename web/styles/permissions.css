@@ -1,0 +1,183 @@
+/* Permissions (js/analytics/permissions/permissions.js) */
+
+.permissions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.permissions .scope-note { margin: 0; }
+
+.permission-findings,
+.permission-comparison {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.permission-findings .permission-heading,
+.permission-comparison .permission-heading { color: var(--text); }
+
+.permission-findings > div {
+    display: grid;
+    grid-template-columns: 13em minmax(0, 1fr);
+    gap: 4px 12px;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+    font-size: 0.85rem;
+}
+
+.permission-findings h5 { margin: 0; font: inherit; font-weight: 600; }
+.permission-findings .reference-list { margin: 0; }
+.permission-findings summary { cursor: pointer; overflow-wrap: anywhere; }
+.permission-findings summary::marker { color: var(--accent-strong); }
+.permission-findings summary:hover { color: var(--accent-strong); }
+.permission-findings .permission-agents { margin-right: 6px; font-size: inherit; font-weight: 600; }
+.permission-findings details[open] > :last-child {
+    margin: 6px 0 8px 5px;
+    padding-left: 12px;
+    border-left: 2px solid var(--border);
+}
+
+@media (max-width: 700px) {
+    .permission-findings > div { grid-template-columns: minmax(0, 1fr); }
+}
+
+.permission-matrix thead th:not(:first-child),
+.permission-matrix td { width: 11em; }
+
+/* A row's subject: ".env  file  read". */
+.permission-subject {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+}
+
+.permission-matrix tbody th[title] { cursor: help; }
+.permission-matrix td { vertical-align: top; }
+
+/* "Denied", "Allowed": a section heading inside the table. */
+.permission-matrix .permission-section th {
+    padding-top: 12px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+/* The bar's sample in the note above the table. */
+.permission-differs-sample {
+    display: inline-block;
+    width: 3px;
+    height: 1em;
+    margin-right: 8px;
+    vertical-align: -0.15em;
+    background: var(--status-warning);
+}
+
+/* A row that isn't the same for every agent. */
+.permission-matrix tr.permission-differs th { box-shadow: inset 3px 0 0 var(--status-warning); padding-left: 10px; }
+
+/* "—": no rule in the repository. */
+.permission-none { color: var(--muted); font-weight: 600; }
+
+/* "✓": the section's decision applies to that agent. */
+.permission-tick { color: var(--text); font-size: 1.05rem; font-weight: 700; line-height: 1; cursor: help; }
+
+/* "after user trusts the repo", under a cell's decision. */
+.permission-trust {
+    display: block;
+    color: var(--muted);
+    font-size: 0.72rem;
+    line-height: 1.3;
+}
+
+.permission-more-subjects { color: var(--muted); font-size: 0.8rem; }
+
+/* A hook's event or an MCP server's name: "PreToolUse", "github". */
+.permission-event { font-size: 0.85rem; font-weight: 600; }
+
+/* A word between the parts of a line: "read", "but denied by", "not written". */
+.permission-action { color: var(--muted); font-size: 0.8rem; }
+
+/* A rule in a list of rules: "refused Bash". */
+.permission-part { display: inline-flex; align-items: baseline; gap: 4px; }
+
+/* The agents a line applies to: "Claude · Copilot". */
+.permission-agents {
+    color: var(--accent-strong);
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.permission-heading {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.permission-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+}
+
+/* A pattern, value or command as written in the file. */
+.permission-pattern {
+    padding: 0 5px;
+    border-radius: var(--radius);
+    background: var(--surface-muted);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+.permission-target {
+    padding: 0 7px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+.permission-note {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+.permission-row.no-effect .permission-pattern { color: var(--muted); }
+
+/* A problem with a file read: too large, not valid. */
+.permission-badge {
+    padding: 0 7px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.permission-badge[title] { cursor: help; }
+.permission-badge.off { border-color: var(--status-serious); color: var(--text); }
+
+/* What a line is: "refused", "tools", "hook". */
+.permission-label {
+    min-width: 7.5em;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.permission-every { font-size: 0.85rem; font-weight: 500; }
+
+.permission-more { margin-top: 6px; }

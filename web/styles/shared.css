@@ -1,0 +1,260 @@
+/* Icons */
+
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+.icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+
+/* The extra :not(:disabled) outranks the global button:hover rule. */
+.link-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: auto;
+    padding: 5px 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--accent-strong);
+    font-size: 0.9rem;
+}
+
+.link-button:hover:not(:disabled),
+.link-button[aria-expanded="true"] {
+    border-color: transparent;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+}
+
+.icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+}
+
+.icon-button:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--surface-muted);
+    color: var(--text);
+}
+
+.text-button {
+    height: auto;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent-strong);
+    font-size: 0.8rem;
+    font-weight: 500;
+    text-decoration: underline;
+}
+
+.text-button:hover:not(:disabled) {
+    border: none;
+    background: none;
+    color: var(--text);
+}
+
+/* Analytics and Maintenance cards */
+.analytics {
+    margin-bottom: 16px;
+    padding: 14px 16px 16px;
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+
+.analytics-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.analytics-header h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.analytics-header h3 .icon { color: var(--accent); }
+
+/* Tabs in both cards */
+.tabs {
+    display: flex;
+    flex-wrap: wrap;   /* on a narrow screen the tabs take two lines instead of widening the card */
+    gap: 4px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+/* The extra :not(:disabled) outranks the global button:hover rule. */
+.tab,
+.tab:hover:not(:disabled) {
+    height: auto;
+    margin-bottom: -1px;
+    padding: 6px 12px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.tab:hover:not(:disabled) { color: var(--text); }
+
+/* A panel's own display (e.g. grid) would otherwise win over the hidden attribute. */
+[role="tabpanel"][hidden] { display: none; }
+
+/* A long panel scrolls inside its card, so the tabs stay close and the page doesn't grow
+   with every file. The padding keeps the scroll bar off the content. */
+#analytics-card [role="tabpanel"],
+#maintenance-card [role="tabpanel"] {
+    max-height: 70vh;
+    overflow-y: auto;
+    padding-right: 6px;
+}
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+
+.analytics-note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.analytics-note.error { color: var(--error); }
+
+/* A link in an explanation, like the study the topics come from. */
+.analytics-note a { color: var(--accent-strong); }
+.analytics-note a:hover { color: var(--accent); }
+
+/* What a tab reads when it isn't every configuration file (scopeNote in js/shared/types.js): the
+   same callout at the top of each such tab. */
+.scope-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0 0 12px;   /* collapses with the 14px between maintenance panel children */
+    padding: 8px 12px;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: var(--surface-muted);
+    color: var(--text);
+    font-size: 0.9rem;
+}
+
+.scope-label {
+    color: var(--accent-strong);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.scope-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-weight: 500;
+}
+
+.scope-reason { color: var(--muted); }
+
+/* A type's dot, before its name (typeSwatch in js/shared/types.js). */
+.type-swatch {
+    display: inline-block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.stats-table tbody th .type-swatch { margin-right: 6px; }
+
+.intro-date { font-variant-numeric: tabular-nums; color: inherit; white-space: nowrap; }
+a.intro-date { text-decoration: none; }
+a.intro-date:hover { color: var(--accent); text-decoration: underline; }
+
+/* File paths in the tiles and the agent summary. */
+.tile li a,
+.tile li span.path,
+.agent-file-list li a,
+.agent-file-list li span.path {
+    display: block;
+    padding: 6px 8px;
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    text-decoration: none;
+}
+
+/* Paths wrap only at the <wbr> after each "/", never inside a segment... */
+.tile .seg,
+.agent-file-list .seg { white-space: nowrap; }
+
+/* ...except a segment too long for the tile, which may break anywhere. */
+.tile .seg.long,
+.agent-file-list .seg.long {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.tile li a:hover,
+.tile li a:focus-visible,
+.agent-file-list li a:hover,
+.agent-file-list li a:focus-visible {
+    outline: none;
+    background: var(--surface-muted);
+}
+
+.tile li a:hover .file,
+.tile li a:focus-visible .file,
+.agent-file-list li a:hover .file,
+.agent-file-list li a:focus-visible .file { color: var(--accent); }
+
+.tile .dir,
+.agent-file-list .dir { color: var(--muted); }
+.tile .file,
+.agent-file-list .file { font-weight: 600; }
+
+/* Lists of source files used in both cards. */
+.reference-head a,
+.reference-head span.path {
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.reference-head .dir { color: var(--muted); }
+.reference-head .file { font-weight: 600; }
+.reference-head a:hover .file,
+.reference-head a:focus-visible .file { color: var(--accent); }
+
+.reference-list {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.reference-list > li + li { margin-top: 6px; }

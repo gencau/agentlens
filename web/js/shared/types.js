@@ -3,7 +3,7 @@ import { TYPE_ORDER } from "./files.js";
 
 // Each type keeps one color everywhere (tiles, analytics, the maintenance filters and
 // chart), chosen by its place in TYPE_ORDER rather than by how many files it has, so
-// filtering never repaints a type. The colors are --type-1 ... --type-8 in style.css;
+// filtering never repaints a type. The colors are --type-1 ... --type-8 in styles/base.css;
 // unlisted types and "Other" share a gray. A type's color always sits next to its name.
 export function typeColor(type) {
     const i = TYPE_ORDER.indexOf(type);
