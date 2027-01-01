@@ -29,7 +29,7 @@ The values in the last section are the current constants in the code. Change the
 - **No rename tracking.** A file's history starts at its current path. Commits made under an earlier name are not included, and deleted files are not seen at all.
 - **Committer dates.** Dates are when a commit was committed, not authored. A rebased commit carries the date of the rebase.
 - **Bots.** Commits by bots (Dependabot, Renovate, GitHub Actions and others) are left out when counting code changes. They are kept in configuration files' own histories.
-- **Changed together.** Pairs need at least two shared commits. The pair analysis excludes commits touching more than ten configuration files from shared, total and subsequent counts. The chart still includes them. Only configuration paths in the available histories count toward that cutoff. Missing history can hide joint edits or make a bulk change look smaller. Subsequent edits have a strictly later committer date than the latest observed joint edit.
+- **Co-evolution pairs.** Pairs need at least two shared commits. The pair analysis excludes commits touching more than ten configuration files from shared, total and subsequent counts. The chart still includes them. Only configuration paths in the available histories count toward that cutoff. Missing history can hide joint edits or make a bulk change look smaller. Subsequent edits have a strictly later committer date than the latest observed joint edit.
 
 ## Code evolution
 
@@ -75,7 +75,7 @@ What context files talk about, in the 16 categories of Chatlatanagulchai et al.
 - **Agreement with hand labels:** micro F1 0.79 against the paper's labels, the same as the paper's GPT-5 baseline. Per-category scores and known weak spots are in [methods/topics-classifier-evaluation.md](methods/topics-classifier-evaluation.md).
 - Only context files are read (`CLAUDE.md`, `AGENTS.md`, `copilot-instructions.md`, ...), not rules, skills or commands.
 
-## Same instructions for several agents (drift)
+## Context file mirroring
 
 Context files in one folder that give different agents the same instructions, and whether they stay in step.
 
@@ -117,7 +117,7 @@ What configuration files allow, ask about or deny, compared across agents (Analy
   - paths and hosts only when written the same way, apart from `./`, `**/` and a folder's `/**`;
   - other globs are compared as text, so `.env` and `.env*` count as different.
   - Only agents with a file in their own format are compared. Agents that only read another agent's files or shared files (AGENTS.md, `.agents/skills`, `.mcp.json`) are left out, and so are rules only they apply.
-- **Findings** use the same approximate matches. Broad grants cover an entire target, all tools on one MCP server or a command with any arguments. A sole restriction is the only matching rule that covers the whole grant. Narrower restrictions may still apply. Trust counts describe declarations, including restrictions, and can include overridden entries if the conflict list was cut short.
+- **Findings** use the same approximate matches. Broad grants (allow) and broad restrictions (ask or deny) cover an entire target, all tools on one MCP server or a command with any arguments. Both categories exclude implicit rules and tool availability lists. A sole restriction is the only matching rule that covers the whole grant. Narrower restrictions may still apply. Trust counts describe declarations, including restrictions, and can include overridden entries if the conflict list was cut short.
 - **Effects between files** include MCP servers turned off by a settings file, `.geminiignore` turned off by `respectGeminiIgnore` and hooks marked off by an applicable `disableAllHooks` setting. The analysis leaves Gemini's `mcp.allowed` allowlist and individual server approvals unresolved.
 
 ## Permission history

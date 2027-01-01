@@ -73,13 +73,15 @@ export function createCard(id, label, { title = label, previous, onOpen, onClose
 
 /**
  * @param {Tab[]} items
- * @param {CardState} state
+ * @param {Pick<CardState, "tab">} state
+ * @param {string} [label]
  */
-export function tabs(id, items, state) {
+export function tabs(id, items, state, label = "") {
     const wrap = document.createElement("div");
     const list = document.createElement("div");
     list.className = "tabs";
     list.setAttribute("role", "tablist");
+    if (label) list.setAttribute("aria-label", label);
 
     const buttons = items.map((item, i) => {
         const button = document.createElement("button");

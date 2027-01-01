@@ -17,7 +17,7 @@ namespace
 {
     const std::filesystem::path PERMISSIONS_FILENAME = "permissions.json";
     // Version of permissions.json; raise it when the results change.
-    constexpr int PERMISSIONS_VERSION = 7;
+    constexpr int PERMISSIONS_VERSION = 8;
     // Larger files are not read: configuration files are small, and every file is parsed.
     constexpr std::uintmax_t MAX_PERMISSIONS_FILE_SIZE = 256 * 1024;
 

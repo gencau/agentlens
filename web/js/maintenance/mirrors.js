@@ -24,14 +24,11 @@ const MIRROR_STATUS = {
  */
 
 // One block per folder with mirrored files: the folder, its status (icon and words,
-// never color alone), and each file with how far behind it is. Null when there are none.
-// The tab names it, so no title: an explanation, then one block per folder. A note
-// instead when no folder has two context files.
+// never color alone), and each file with how far behind it is.
 /** @param {MirrorGroup[]} groups */
 export function mirrorSection(groups, maintenanceFiles) {
     const section = document.createElement("section");
     section.className = "mirrors";
-    section.setAttribute("aria-label", "Context file co-evolution");
     section.appendChild(scopeNote(["Context"], "Each agent reads its own context file, so a folder may have several saying the same."));
     if (!Array.isArray(groups) || groups.length === 0) {
         section.appendChild(note("No folder has context files for more than one agent, so there is nothing to compare."));

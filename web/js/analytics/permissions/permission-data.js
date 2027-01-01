@@ -4,7 +4,7 @@ import { findingSections } from "./findings.js";
 import { agentNamesIn, appliesTo, recordsWith, ruleMeaning } from "./rules.js";
 
 /**
- * /api/permissions uses indexes into rules for conflicts, grants, comparisons and file differences.
+ * /api/permissions uses indexes into rules for conflicts, broad permissions, comparisons and file differences.
  * @typedef {import("./rules.js").Declaration} Declaration
  * @typedef {Declaration & { key: string, value: string, note: string }} Mode
  * @typedef {Declaration & { event: string, matcher: string, condition: string, run: string }} Hook
@@ -19,6 +19,7 @@ import { agentNamesIn, appliesTo, recordsWith, ruleMeaning } from "./rules.js";
  * @typedef {PermissionRecords & { files: PermissionFile[], complete: boolean, conflicts_cut: boolean,
  *             conflicts: { stricter: number, covered: number, agents: string[], sole_for: string[] }[],
  *             broad_grants: { rule: number, agents: string[], exceptions: number[] }[],
+ *             broad_restrictions: { rule: number, agents: string[] }[],
  *             file_differences: { source: string, groups: { agents: string[], rules: number[] }[] }[] }} Permissions
  */
 
@@ -48,7 +49,7 @@ export function permissionData(data) {
     const conflicts = Array.isArray(data.conflicts) ? data.conflicts.filter(isObject) : [];
     return {
         ...report,
-        findings: findingSections(records, conflicts, data.broad_grants, data.file_differences),
+        findings: findingSections(records, conflicts, data),
         sections: comparisonSections(records),
         conflicts: conflicts.filter((c) => rules[c.stricter] !== undefined && rules[c.covered] !== undefined)
             .map((c) => ({ stricter: rules[c.stricter], covered: rules[c.covered], agents: agentNamesIn(c.agents) })),

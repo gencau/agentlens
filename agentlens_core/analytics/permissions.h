@@ -140,6 +140,13 @@ struct BroadGrant
     std::vector<size_t> exceptions;          // rule indexes, each with its own appliesTo
 };
 
+// An explicit broad deny or approval requirement.
+struct BroadRestriction
+{
+    size_t rule = 0;
+    Agents agents = 0;                      // agents for which the restriction applies
+};
+
 // What each of the repository's agents decides about one subject, from the whole-agent rules
 // written for it and those that cover it.
 // .cursorignore ".env" in a repository read by Claude and Cursor -> denied Cursor, none Claude
@@ -182,6 +189,7 @@ struct RepoPermissions
     std::vector<PermissionConflict> conflicts;
     bool conflictsCut = false;              // true if there were more than MAX_CONFLICTS
     std::vector<BroadGrant> broadGrants;
+    std::vector<BroadRestriction> broadRestrictions;
     std::vector<SubjectComparison> comparisons;
     std::vector<FileDifference> fileDifferences;
 };
@@ -244,6 +252,7 @@ void to_json(nlohmann::json& j, const McpServer& server);
 void to_json(nlohmann::json& j, const FilePermissions& permissions);
 void to_json(nlohmann::json& j, const PermissionConflict& conflict);
 void to_json(nlohmann::json& j, const BroadGrant& grant);
+void to_json(nlohmann::json& j, const BroadRestriction& restriction);
 void to_json(nlohmann::json& j, const SubjectComparison& comparison);
 void to_json(nlohmann::json& j, const AgentGroup& group);
 void to_json(nlohmann::json& j, const FileDifference& difference);

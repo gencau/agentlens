@@ -9,6 +9,66 @@
 #maintenance-body [role="tabpanel"] > * + *,
 #maintenance-body .maintenance-view > * + * { margin-top: 14px; }
 
+/* Panel switches in Configuration file co-evolution and References */
+#maintenance-card .maintenance-views[role="tabpanel"] {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+}
+
+.maintenance-views .tabs {
+    width: fit-content;
+    max-width: 100%;
+    margin-bottom: 14px;
+    padding: 3px;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--surface-muted);
+}
+
+.maintenance-views .tabs .tab {
+    flex: auto;
+    margin: 0;
+    padding: 5px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    font-size: 0.85rem;
+}
+
+.maintenance-views .tabs .tab[aria-selected="true"] {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--accent-strong);
+    font-weight: 600;
+}
+
+.joint-edits .history-controls strong { margin: 0 4px 0 0; }
+.joint-plugins { margin-top: 10px; }
+.joint-plugins summary { cursor: pointer; font-size: 0.9rem; font-weight: 600; }
+.joint-plugins summary::marker { color: var(--accent-strong); }
+
+.joint-list {
+    padding: 0;
+    margin: 8px 0;
+    list-style: none;
+    font-size: 0.85rem;
+}
+
+.joint-list a.intro-date { color: var(--accent-strong); }
+
+.joint-file {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 2px 8px;
+    margin-top: 6px;
+}
+
+@media (max-width: 640px) {
+    .joint-file { grid-template-columns: auto minmax(0, 1fr); }
+    .joint-file .mirror-detail { grid-column: 2; }
+}
+
 /* Mirrored instructions (js/maintenance/mirrors.js) */
 
 .mirror-group {
@@ -131,7 +191,7 @@
 .reference-all { margin-top: 8px; }
 .reference-all .reference-list > li + li { margin-top: 2px; }
 
-/* Permission history */
+/* Filters for pairs and permission history */
 .history-controls {
     display: flex;
     flex-wrap: wrap;

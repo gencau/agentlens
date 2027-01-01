@@ -411,10 +411,9 @@ static bool overrides(const PermissionRule& stricter, const PermissionRule& cove
 }
 
 // Wildcards over a whole target, a server's tools, or all arguments of a command.
-// A narrower prefix such as "git status *" doesn't grant every git subcommand.
-static bool isBroadGrant(const PermissionRule& rule)
+static bool isBroadPermission(const PermissionRule& rule)
 {
-    if (rule.decision != Decision::Allow || rule.effect != Effect::Permission || rule.implicit)
+    if (rule.effect != Effect::Permission || rule.implicit)
         return false;
     for (const std::string& value : rule.subject.values)
     {
@@ -446,9 +445,15 @@ static void findRestrictions(RepoPermissions& combined)
     {
         const PermissionRule& rule = rules[index];
         const Agents agents = rule.appliesTo & combined.agents;
-        if (!agents || !isCompared(rule) || rule.decision == Decision::Deny)
+        if (!agents || !isCompared(rule))
             continue;
-        const bool broad = isBroadGrant(rule);
+        const bool broad = isBroadPermission(rule);
+        if (rule.decision == Decision::Deny)
+        {
+            if (broad)
+                combined.broadRestrictions.push_back(BroadRestriction{index, agents});
+            continue;
+        }
         BroadGrant grant;
         grant.rule = index;
         Agents covered = 0;
@@ -472,14 +477,21 @@ static void findRestrictions(RepoPermissions& combined)
                 else
                     combined.conflictsCut = true;
             }
-            else if (broad && subjectCovers(rule, other))
+            else if (broad && rule.decision == Decision::Allow && subjectCovers(rule, other))
                 grant.exceptions.push_back(candidate);
         }
         for (size_t i = first; i < combined.conflicts.size(); ++i)
             combined.conflicts[i].soleFor = combined.conflicts[i].agents & ~multiple;
-        grant.agents = agents & ~covered;
-        if (broad && grant.agents)
+        const Agents remaining = agents & ~covered;
+        if (!broad || !remaining)
+            continue;
+        if (rule.decision == Decision::Ask)
+            combined.broadRestrictions.push_back(BroadRestriction{index, remaining});
+        else
+        {
+            grant.agents = remaining;
             combined.broadGrants.push_back(std::move(grant));
+        }
     }
 }
 

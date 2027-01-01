@@ -4,19 +4,15 @@ import { element, note } from "../shared/dom.js";
 import { NUMBER, plural } from "../shared/formatting.js";
 import { typeColor, typeSwatch } from "../shared/types.js";
 import { commitSelection } from "./commit-data.js";
-import { jointEdits } from "./joint-edits-data.js";
-import { jointEditList } from "./joint-edits.js";
 
 /** @param {ReturnType<typeof import("./commit-data.js").readCommits>} history */
-export function commitsPanel(history, repo, byPath) {
+export function commitsPanel(history) {
     const { byFile, types } = history;
-    const joint = byFile.length > 1 ? jointEdits(history) : null;
     const view = document.createElement("div");
     view.className = "maintenance-view";
     function showType(type) {
         const selection = commitSelection(history, type);
-        const pairs = joint && selection.count ? jointEditList(joint, type, repo, byPath) : null;
-        view.replaceChildren(...maintenanceView(selection, pairs));
+        view.replaceChildren(...maintenanceView(selection));
     }
 
     const panel = document.createElement("div");
@@ -27,7 +23,7 @@ export function commitsPanel(history, repo, byPath) {
 }
 
 // "All files 13 · Context 9 · Skill 4": one button per type, in the same order as the
-// type tiles. Pairs can include a partner of another type.
+// type tiles.
 function typeFilter(types, total, onChange) {
     const row = document.createElement("div");
     row.className = "type-filter";
@@ -59,7 +55,7 @@ function typeFilter(types, total, onChange) {
 // as a table, all counting only those files. Picking a file in the grid shows that
 // file in the chart and its table; picking it again, or "Show all ...", goes back.
 /** @param {ReturnType<typeof commitSelection>} selection */
-function maintenanceView({ type, count, files, changes, series }, pairs) {
+function maintenanceView({ type, count, files, changes, series }) {
     // The chart is drawn in the type's color, or the usual teal for all files.
     const scope = type === null ? { subject: "agent configuration files", all: "all files", color: "var(--chart-bar)" }
                                 : { subject: type + " files", all: "all " + type + " files", color: typeColor(type) };
@@ -76,13 +72,10 @@ function maintenanceView({ type, count, files, changes, series }, pairs) {
         chart.setFile(selected);
         grid.setFile(selected);
         table.setFile(selected);
-        pairs?.setFile(selected);
     };
     const chart = commitChart(series, scope, () => select(null));
     const grid = activityGrid(series, files, select, /*showTypes=*/type === null);
     const table = periodTable(series, scope);
 
-    const elements = [summary, chart.element, grid.element, table.element];
-    if (pairs) elements.splice(1, 0, pairs.element);
-    return elements;
+    return [summary, chart.element, grid.element, table.element];
 }

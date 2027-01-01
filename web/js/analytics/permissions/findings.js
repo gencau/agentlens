@@ -6,8 +6,8 @@ import {
 
 /** @typedef {import("./permission-data.js").Permissions} Permissions */
 
-// The grant's reach, before narrower rules are applied.
-function grantReach(rule) {
+// The part of a broad rule covered by its wildcard.
+function ruleReach(rule) {
     const subjects = subjectsOfRule(rule);
     if (subjects.includes("*")) {
         if (rule.target === "file") return rule.action === "read" ? "reads of any file" :
@@ -20,23 +20,33 @@ function grantReach(rule) {
     return subjects.map((s) => s.slice(0, -2)).join(", ") + " with any arguments";
 }
 
-function broadFindings(agent, grants, rules, covered) {
-    const findings = [];
+function broadFinding(agent, rule, exceptions = [], broadCount = 0) {
+    const scope = rule.scope === "agent" ? "" : " in " + rule.scope + " " + shortFileName(rule.source);
+    const trust = rule.status === "needs_trust" ? " after trust" : "";
+    const verb = { allow: "allows", ask: "requires approval for", deny: "denies" }[rule.decision];
+    const summary = [verb + " " + ruleReach(rule) + scope + trust];
+    if (broadCount) summary.push(plural(broadCount, "exception") + " under Broad restrictions");
+    if (exceptions.length) summary.push(plural(exceptions.length, "narrower exception"));
+    const evidence = [rule, ...exceptions].map((record) => ({ record, label: ruleMeaning(record) }));
+    return { agent, summary: summary.join(" · "), evidence };
+}
+
+// Keep each broad restriction in its own section even when it limits several grants.
+function broadFindings(agent, grants, restrictions, rules, covered) {
+    const restricted = new Set();
+    for (const entry of restrictions) {
+        const rule = rules[entry.rule];
+        if (rule && agentNamesIn(entry.agents).includes(agent)) restricted.add(rule);
+    }
+    const allowed = [];
     for (const grant of grants) {
         const rule = rules[grant.rule];
         if (!rule || !agentNamesIn(grant.agents).includes(agent)) continue;
         const exceptions = rulesAt(grant.exceptions, rules).filter((r) => appliesTo(r, agent) && !covered.has(r));
-        const scope = rule.scope === "agent" ? "" : " in " + rule.scope + " " + shortFileName(rule.source);
-        const trust = rule.status === "needs_trust" ? " after trust" : "";
-        const summary = ["allows " + grantReach(rule) + scope + trust];
-        for (const exception of exceptions.slice(0, 2)) {
-            summary.push((exception.decision === "deny" ? "denies " : "asks before ") + exception.pattern);
-        }
-        if (exceptions.length > 2) summary.push("+" + (exceptions.length - 2) + " more");
-        const evidence = [rule, ...exceptions].map((r) => ({ record: r, label: ruleMeaning(r) }));
-        findings.push({ agent, summary: summary.join(" · "), evidence });
+        const narrower = exceptions.filter((r) => !restricted.has(r));
+        allowed.push(broadFinding(agent, rule, narrower, exceptions.length - narrower.length));
     }
-    return findings;
+    return { allowed, restricted: [...restricted].map((rule) => broadFinding(agent, rule)) };
 }
 
 // Count declarations once per agent. A trusted project may still have restrictions.
@@ -203,26 +213,30 @@ export function decisionFindings(agents, comparisons, rules) {
 /**
  * @param {import("./permission-data.js").PermissionRecords} records
  * @param {Permissions["conflicts"]} conflicts
- * @param {Permissions["broad_grants"]} broadGrants
- * @param {Permissions["file_differences"]} differences
+ * @param {Permissions} data
  */
-export function findingSections(records, conflicts, broadGrants, differences) {
+export function findingSections(records, conflicts, data) {
     const { agents, rules, modes, hooks, servers, comparisons } = records;
-    const grants = Array.isArray(broadGrants) ? broadGrants.filter(isObject) : [];
-    const broad = [];
+    const grants = Array.isArray(data.broad_grants) ? data.broad_grants.filter(isObject) : [];
+    const restrictions = Array.isArray(data.broad_restrictions) ? data.broad_restrictions.filter(isObject) : [];
+    const broadGrants = [];
+    const broadRestrictions = [];
     const inherited = [];
     const trust = [];
     for (const agent of agents) {
         const covered = new Set(conflicts.filter((c) => agentNamesIn(c.agents).includes(agent))
                                          .map((c) => rules[c.covered]));
-        broad.push(...broadFindings(agent, grants, rules, covered));
+        const broad = broadFindings(agent, grants, restrictions, rules, covered);
+        broadGrants.push(...broad.allowed);
+        broadRestrictions.push(...broad.restricted);
         inherited.push(...inheritedFindings(agent, rules, modes, covered));
         trust.push(...trustFindings(agent, rules, modes, hooks, servers, covered));
     }
     return [
-        { title: "Broad grants", rows: broad },
+        { title: "Broad grants", rows: broadGrants },
+        { title: "Broad restrictions", rows: broadRestrictions },
         { title: "Inherited tools", rows: inherited },
-        { title: "Shared files with different rules", rows: sharedFileFindings(agents, differences, rules) },
+        { title: "Shared files with different rules", rows: sharedFileFindings(agents, data.file_differences, rules) },
         { title: "Different decisions", rows: decisionFindings(agents, comparisons, rules) },
         { title: "Requires trust", rows: trust },
         { title: "Overridden grants", rows: agents.flatMap((a) => soleFindings(a, conflicts, rules)) },

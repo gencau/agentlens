@@ -3,6 +3,7 @@ import { dateText } from "../shared/dates.js";
 import { element, note, pathLink, safeLink, statusIcon } from "../shared/dom.js";
 import { isObject, plural } from "../shared/formatting.js";
 import { lazyPanel } from "../shared/panels.js";
+import { tabs } from "../shared/tabs.js";
 import { scopeNote } from "../shared/types.js";
 import { referenceData } from "./reference-data.js";
 
@@ -21,13 +22,16 @@ import { referenceData } from "./reference-data.js";
 
 const REFERENCE_KIND = { path: "Path", import: "Import", link: "Link", glob: "Rule glob", pattern: "Pattern" };
 
-export function referencesPanel({ repo, query }) {
-    return lazyPanel("references", "Reading the configuration files of " + repo + "… The first time can take a while.",
-        (signal) => getJson("/api/references?" + query, signal), (data) => referencesContent(referenceData(data), repo));
+export function referencesPanel({ repo, query }, state = { tab: 0 }) {
+    return lazyPanel("references maintenance-views",
+        "Reading the configuration files of " + repo + "… The first time can take a while.",
+        (signal) => getJson("/api/references?" + query, signal),
+        (data) => referencesContent(referenceData(data), repo, state));
 }
 
-// Shared breakages first, followed by the individual configuration files.
-function referencesContent({ broken, others, byCommit, partialTree, incomplete }, repo) {
+// Both views share the scope, coverage warnings and results from one request.
+function referencesContent(report, repo, state) {
+    const { broken, others, partialTree, incomplete } = report;
     if (!broken.length && !others.length) return [note("No Markdown configuration file to read.")];
 
     const content = [scopeNote("Markdown files of every type",
@@ -40,16 +44,41 @@ function referencesContent({ broken, others, byCommit, partialTree, incomplete }
         content.push(note("Not everything could be checked. Reload to try again."));
     }
 
-    if (broken.length === 0) content.push(note("No broken reference: every path that could be checked is there."));
-    if (byCommit.length) {
-        content.push(element("h4", "Broken references by commit", "maintenance-heading"),
-                     note("Commits that deleted or renamed paths mentioned by multiple current references."));
-        for (const group of byCommit) content.push(commitGroup(group, repo));
-        content.push(element("h4", "By configuration file", "maintenance-heading"));
+    const files = document.createElement("div");
+    function showFiles() {
+        if (files.childElementCount) return;
+        for (const entry of broken) files.appendChild(referenceFileBlock(entry, repo));
+        if (others.length) files.appendChild(otherReferenceFiles(others, broken.length > 0));
     }
-    for (const entry of broken) content.push(referenceFileBlock(entry, repo));
-    if (others.length > 0) content.push(otherReferenceFiles(others, broken.length > 0));
+
+    const views = tabs("references", [
+        { label: "Broken references by commit", panel: referencesByCommit(report, repo) },
+        { label: "Broken references by file", panel: files, load: showFiles },
+    ], state, "References");
+    views.load();
+    content.push(views.element);
     return content;
+}
+
+function referencesByCommit({ broken, byCommit }, repo) {
+    const panel = document.createElement("div");
+    if (!broken.length) {
+        panel.appendChild(note("No broken references found among the paths that could be checked."));
+        return panel;
+    }
+
+    const total = broken.reduce((sum, entry) => sum + entry.problems.length, 0);
+    const grouped = byCommit.reduce((sum, group) => sum + group.references.length, 0);
+    panel.appendChild(note(byCommit.length
+        ? "These commits deleted or renamed paths used by two or more current references."
+        : "No single commit could be linked to two or more broken references."));
+    if (total > grouped) {
+        const remaining = total - grouped;
+        panel.appendChild(note(plural(remaining, "broken reference") + (remaining === 1 ? " appears" : " appear") +
+                               " only in the file view."));
+    }
+    for (const group of byCommit) panel.appendChild(commitGroup(group, repo));
+    return panel;
 }
 
 function commitGroup({ sha, date, files, references }, repo) {

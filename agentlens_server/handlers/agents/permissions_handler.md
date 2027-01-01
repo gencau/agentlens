@@ -9,7 +9,7 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
 - **Snapshots saved without blob shas** get them from the tree, fetched at most once per request, as in topics and references.
 - **The reply:**
   - `rules`, `modes`, `hooks`, `servers`: every file's records together, from `combinePermissions`. That applies what one file does to another: MCP servers turned off by a settings file, and `.geminiignore` turned off by `respectGeminiIgnore`. Each record keeps its `source`. Each rule also has `action` and `subjects`, its comparable form.
-  - `agents`, `conflicts` (with `conflicts_cut`), `broad_grants`, `comparisons` and `file_differences`: how the rules compare (see "Comparing rules" in the core note). They refer to rules by their index in `rules`, to keep the reply small.
+  - `agents`, `conflicts` (with `conflicts_cut`), `broad_grants`, `broad_restrictions`, `comparisons` and `file_differences`: how the rules compare (see "Comparing rules" in the core note). They refer to rules by their index in `rules`, to keep the reply small.
   - `files`: one entry per file. Each has `path`, `link`, `type`, `written_for` and `read`, plus:
     - `too_large`;
     - once read, `ok` (valid in its format) and `unread` (what the reader couldn't read).
@@ -32,6 +32,7 @@ The handler of `/api/permissions`. It reads the configuration files that may dec
   - 5: only the agents the repository has files of their own for are compared (`configured`, collected from every config file's `written_for`, not only the files read for permissions).
   - 6: Findings uses `broad_grants` with narrower exceptions and `sole_for` on each conflict. Comparisons include unanimous grants and an `action` so distinct actions on the same subject can have different decisions.
   - 7: discard older results that could omit files found when a partial tree is completed at the same commit.
+  - Version 8 adds `broad_restrictions` with the rule index and the agents for which a broad deny or approval requirement survives.
 - `MAX_PERMISSIONS_FILE_SIZE = 256 KiB`: larger files are not read.
 
 ## Permission history

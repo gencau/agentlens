@@ -17,6 +17,45 @@ const differences = [{
     groups: [{ agents: ["Claude"], rules: [0] }, { agents: ["Cursor"], rules: [1] }],
 }];
 
+test("broad restrictions have their own findings and narrower exceptions stay with the grant", () => {
+    const shell = { source: "settings", scope: "agent", effect: "permission", applies_to: agents,
+                    target: "shell", pattern: "Bash", subjects: ["*"], decision: "allow", status: "needs_trust" };
+    const ask = { ...shell, applies_to: ["Claude"], pattern: "Bash(git *)", subjects: ["git *"],
+                  decision: "ask", status: "active" };
+    const narrow = { ...ask, pattern: "Bash(git push *)", subjects: ["git push *"], decision: "deny" };
+    const deny = { ...ask, target: "file", action: "write", pattern: "Edit", subjects: ["*"], decision: "deny" };
+    const report = permissionData({
+        agents, files: [{ path: "settings" }], rules: [shell, ask, narrow, deny],
+        broad_grants: [{ rule: 0, agents, exceptions: [1, 2] }],
+        broad_restrictions: [{ rule: 1, agents: ["Claude"] }, { rule: 3, agents: ["Claude"] }],
+    });
+    const [grants, restrictions] = report.findings;
+    assert.equal(grants.title, "Broad grants");
+    assert.equal(restrictions.title, "Broad restrictions");
+    assert.match(grants.rows[0].summary, /1 exception under Broad restrictions .* 1 narrower exception/);
+    assert.deepEqual(grants.rows[0].evidence.map((entry) => entry.record), [shell, narrow]);
+    assert.equal(grants.rows[1].summary, "allows all shell commands after trust");
+    assert.deepEqual(restrictions.rows.map((row) => row.summary), [
+        "requires approval for git with any arguments", "denies writes to any file",
+    ]);
+    assert.deepEqual(restrictions.rows.map((row) => row.evidence[0].record), [ask, deny]);
+});
+
+test("a standalone broad restriction preserves its agent, scope and trust condition", () => {
+    const rule = { source: ".claude/skills/release/SKILL.md", scope: "skill", applies_to: agents,
+                   effect: "permission", decision: "deny", status: "needs_trust", target: "mcp",
+                   pattern: "mcp__github", subjects: ["github/*"] };
+    const report = permissionData({
+        agents, files: [{ path: rule.source }], rules: [rule],
+        broad_restrictions: [{ rule: 0, agents: ["Claude"] }],
+    });
+    const [section] = report.findings;
+    assert.equal(section.title, "Broad restrictions");
+    assert.equal(section.rows.length, 1);
+    assert.equal(section.rows[0].agent, "Claude");
+    assert.equal(section.rows[0].summary, "denies all tools on github in skill release after trust");
+});
+
 test("counts subagent files per reader and preserves exclusions", () => {
     const removed = { ...empty, implicit: false, pattern: "Bash", key: "disallowedTools" };
     const rules = [inherited, removed, { ...empty, source: "empty.md" },

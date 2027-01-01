@@ -1,7 +1,7 @@
 # findings.js
 
 - **Findings** come before the matrix. `findingSections` returns the nonempty groups in display order. `permissionFindings` in `permissions.js` renders them. Each group shows up to three findings initially. Open a row for the supporting declarations and source links.
-  - Broad grants show the reach of each explicit grant and up to two narrower exceptions in the summary. The server determines coverage. The page filters exceptions for each agent and skips overridden ones.
+  - Broad grants show explicit allowances. Broad restrictions show denials and approval requirements, including those without a related grant. Use the server's agent lists for both. If a broad restriction is also an exception, count it in the grant summary and show its declaration only under Broad restrictions. Keep more specific exceptions in the expanded grant details. Skip exceptions overridden for the current agent.
   - Inherited tools counts distinct subagent files per agent with a parsed availability rule. Only an implicit `tools` allowance for `*` counts as inheritance. An explicit wildcard and an empty list both stay in the denominator. The details show exclusions, subagent modes and trust requirements. The parent’s own restrictions still apply.
   - Shared files with different rules uses `file_differences` for subagents, skills and commands. Groups with equivalent tool sets share a label since the server groups by rule index. For example, an explicit wildcard and an inherited wildcard give the same tool availability.
   - Different decisions uses `comparisons` to show subjects with at least two distinct repository decisions across agents. A missing rule alone cannot establish a difference in access. The matrix still shows all gaps.
